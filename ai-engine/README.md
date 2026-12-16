@@ -1,0 +1,118 @@
+# ResolveIQ — AI Engine
+
+Stateless intelligence microservice for **ResolveIQ** (`ai-engine/`). Converts natural-language complaints into structured, validated incident intelligence and semantic duplicate matches without owning database state, authentication, or incident lifecycle mutations.
+
+## Capabilities
+
+- **Complaint Classification & Extraction (`POST /analyze`):** Category, subcategory, 1-sentence summary, `affected_people`, `duration`, `confidence`, and `reasoning`.
+- **Calibrated Priority Assessment:** 4-level priority rubric (`low`, `medium`, `high`, `critical`) weighing severity, affected people, duration, health/safety impact, and operational disruption—with explicit explanation and non-probability `confidence` disclaimer.
+- **Configurable Department Routing:** Maps to `facilities`, `it_support`, `hostel_administration`, `academics`, `transport`, `security`, `finance`, or `other` (falls back to `other` with uncertainty notes when ambiguous rather than inventing a department).
+- **Advisory Next Actions:** Concise, actionable recommendations that never claim an action has already been executed.
+- **Semantic Duplicate Detection (`POST /detect-duplicates`):** Computes cosine similarity via configurable embeddings (`gemini-embedding-001`, `openai_compatible`, or `sentence_transformers`) and reuses backend-supplied `embedding` vectors when provided. Preserves original complaints and returns candidate matches for backend/admin review.
+- **Strict Validation & Safe Failures:** Parses and validates all LLM responses through Pydantic schemas. Returns explicit `502`/`503`/`504` JSON errors instead of fabricating AI outputs on failure.
+
+## Setup & Run
+
+```bash
+cd ai-engine
+python -m venv .venv
+# Windows: .venv\Scripts\activate
+# Linux/macOS: source .venv/bin/activate
+pip install -r requirements.txt
+
+cp .env.example .env
+# Edit .env and set LLM_API_KEY (or GEMINI_API_KEY)
+
+uvicorn app.main:app --host 0.0.0.0 --port 8001 --reload
+```
+
+Verify health:
+
+```bash
+curl http://127.0.0.1:8001/health
+```
+
+## API Reference
+
+### `GET /health`
+
+Returns service readiness, configured provider/model identifiers, duplicate threshold, and configuration boolean flags (never exposes API keys).
+
+### `POST /analyze`
+
+Request:
+```json
+{
+  "title": "Water supply problem",
+  "description": "Water supply has stopped in Hostel Block B. Around 20 students are affected and it has been two days.",
+  "location": "Hostel Block B"
+}
+```
+
+Response (`200 OK`):
+```json
+{
+  "category": "maintenance",
+  "subcategory": "water_supply",
+  "priority": "critical",
+  "department": "facilities",
+  "summary": "Water unavailable in Hostel Block B for two days affecting around 20 students.",
+  "affected_people": 20,
+  "duration": "2 days",
+  "recommended_actions": [
+    "Inspect the water supply system in Hostel Block B",
+    "Notify hostel administration",
+    "Arrange temporary drinking water for affected students"
+  ],
+  "confidence": 0.92,
+  "reasoning": "Extended water unavailability affects multiple students and poses sanitation/health risks."
+}
+```
+
+### `POST /detect-duplicates`
+
+Request (`existing_complaints[i].embedding` is optional; if omitted, the service embeds the text):
+```json
+{
+  "title": "Water supply problem",
+  "description": "No water in Hostel Block B.",
+  "existing_complaints": [
+    {
+      "id": "123",
+      "title": "Water issue",
+      "description": "Water supply stopped in Block B."
+    }
+  ]
+}
+```
+
+Response (`200 OK`):
+```json
+{
+  "matches": [
+    {
+      "complaint_id": "123",
+      "similarity": 0.91,
+      "is_potential_duplicate": true
+    }
+  ]
+}
+```
+
+### Error Format
+
+| HTTP Status | `error` Code | Cause |
+| :--- | :--- | :--- |
+| `422` | FastAPI validation error | Invalid/empty request body |
+| `502` | `llm_provider_error` / `llm_output_invalid` / `embedding_service_error` | Upstream provider error or malformed/schema-invalid LLM output |
+| `503` | `ai_service_not_configured` | Missing API key or unsupported provider config |
+| `504` | `llm_timeout` / `embedding_timeout` | Upstream provider exceeded `LLM_TIMEOUT_SECONDS` |
+
+## Tests
+
+Run offline unit & API contract tests (uses `httpx.MockTransport`, no live API key required):
+
+```bash
+cd ai-engine
+pytest -v
+```
