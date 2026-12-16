@@ -7,11 +7,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from sqlalchemy import select
+
 from app.api.routes import analytics, assignments, auth, complaints, duplicates, incidents
 from app.core.config import get_settings
+from app.core.enums import Role
 from app.core.errors import AppError
-from app.database.connection import engine
-from app.database.models import Base
+from app.core.security import hash_password
+from app.database.connection import SessionLocal, engine
+from app.database.models import Base, User
 
 logging.basicConfig(
     level=logging.INFO,
@@ -41,6 +45,31 @@ STATUS_MESSAGES = {
 }
 
 
+def _ensure_demo_users() -> None:
+    """Seed demo student/admin accounts once when SEED_DEMO_USERS=true."""
+    demo_accounts = (
+        ("admin@resolveiq.com", "ResolveIQ Admin", Role.admin, "Admin@1234"),
+        ("student@resolveiq.com", "Demo Student", Role.student, "Student@1234"),
+    )
+    with SessionLocal() as db:
+        changed = False
+        for email, name, role, password in demo_accounts:
+            existing = db.scalar(select(User).where(User.email == email))
+            if existing is None:
+                db.add(
+                    User(
+                        email=email,
+                        name=name,
+                        role=role,
+                        password_hash=hash_password(password),
+                        is_active=True,
+                    )
+                )
+                changed = True
+        if changed:
+            db.commit()
+
+
 def create_app() -> FastAPI:
     settings = get_settings()
 
@@ -48,6 +77,8 @@ def create_app() -> FastAPI:
     async def lifespan(_app: FastAPI):
         if settings.database_url.startswith("sqlite"):
             Base.metadata.create_all(bind=engine)
+        if settings.seed_demo_users:
+            _ensure_demo_users()
         yield
 
     app = FastAPI(
@@ -60,6 +91,7 @@ def create_app() -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,
+        allow_origin_regex=r"https://.*\.onrender\.com",
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],

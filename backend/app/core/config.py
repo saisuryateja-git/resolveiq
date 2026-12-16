@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     ai_max_duplicates_candidates: int = 200
 
     auto_dispatch_enabled: bool = False
+    seed_demo_users: bool = False
     meta_access_token: str = ""
     meta_phone_number_id: str = ""
     meta_graph_version: str = "v21.0"
