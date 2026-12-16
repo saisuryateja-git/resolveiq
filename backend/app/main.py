@@ -59,9 +59,9 @@ def _ensure_demo_users() -> None:
                 db.add(
                     User(
                         email=email,
-                        name=name,
+                        full_name=name,
                         role=role,
-                        password_hash=hash_password(password),
+                        hashed_password=hash_password(password),
                         is_active=True,
                     )
                 )
