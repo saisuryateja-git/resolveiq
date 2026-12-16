@@ -23,7 +23,7 @@ def _make_settings(**overrides) -> Settings:
         llm_model="gemini-2.5-flash",
         llm_api_key="test-key",
         llm_base_url="",
-        llm_timeout_seconds=5.0,
+        llm_timeout_seconds=9.0,
         llm_max_retries=1,
         embedding_provider="gemini",
         embedding_model="gemini-embedding-001",
@@ -35,8 +35,8 @@ def _make_settings(**overrides) -> Settings:
     return replace(base, **overrides)
 
 
-def test_detect_duplicates_flags_similar_and_skips_dissimilar() -> None:
-    # 3 texts embedded: target + complaint 123 (similar) + complaint 456 (dissimilar)
+def test_detect_duplicates_backend_nested_format_and_clamps_negative_similarity() -> None:
+    # 3 texts embedded: target + complaint 222 (similar) + complaint 333 (opposite -> clamped to 0.0)
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             200,
@@ -44,7 +44,7 @@ def test_detect_duplicates_flags_similar_and_skips_dissimilar() -> None:
                 "embeddings": [
                     {"values": [1.0, 0.0, 0.0]},        # target
                     {"values": [0.95, 0.31, 0.0]},      # ~0.9507 cosine sim
-                    {"values": [0.0, 0.0, 1.0]},        # 0.0 cosine sim
+                    {"values": [-1.0, 0.0, 0.0]},       # -1.0 cosine sim -> clamped to 0.0
                 ]
             },
         )
@@ -55,30 +55,54 @@ def test_detect_duplicates_flags_similar_and_skips_dissimilar() -> None:
         _make_settings(), http_client=mock_client
     )
 
+    target_uuid = "11111111-1111-1111-1111-111111111111"
+    match_uuid = "22222222-2222-2222-2222-222222222222"
+    opposite_uuid = "33333333-3333-3333-3333-333333333333"
+
     client = TestClient(app)
     resp = client.post(
         "/detect-duplicates",
         json={
-            "title": "Water supply problem",
-            "description": "No water in Hostel Block B.",
+            "complaint": {
+                "id": target_uuid,
+                "title": "Water supply problem",
+                "description": "No water in Hostel Block B.",
+                "location": "Hostel Block B",
+            },
             "existing_complaints": [
-                {"id": "123", "title": "Water issue", "description": "Water supply stopped in Block B."},
-                {"id": "456", "title": "Bus delay", "description": "Morning shuttle arrived late."},
+                {
+                    "id": target_uuid,  # self-ID should be automatically excluded
+                    "title": "Water supply problem",
+                    "description": "No water in Hostel Block B.",
+                    "location": "Hostel Block B",
+                },
+                {
+                    "id": match_uuid,
+                    "title": "Water issue",
+                    "description": "Water supply stopped in Block B.",
+                    "location": "Hostel Block B",
+                },
+                {
+                    "id": opposite_uuid,
+                    "title": "Bus delay",
+                    "description": "Morning shuttle arrived late.",
+                    "location": "Main Gate",
+                },
             ],
         },
     )
     assert resp.status_code == 200
     matches = resp.json()["matches"]
     assert len(matches) == 2
-    assert matches[0]["complaint_id"] == "123"
+    assert matches[0]["complaint_id"] == match_uuid
     assert matches[0]["is_potential_duplicate"] is True
     assert matches[0]["similarity"] > 0.90
-    assert matches[1]["complaint_id"] == "456"
+    assert matches[1]["complaint_id"] == opposite_uuid
     assert matches[1]["is_potential_duplicate"] is False
     assert matches[1]["similarity"] == 0.0
 
 
-def test_detect_duplicates_reuses_backend_precomputed_embeddings() -> None:
+def test_detect_duplicates_flat_request_and_precomputed_embeddings() -> None:
     captured_request_count = {"texts": 0}
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -112,7 +136,7 @@ def test_detect_duplicates_reuses_backend_precomputed_embeddings() -> None:
         },
     )
     assert resp.status_code == 200
-    assert captured_request_count["texts"] == 1  # Only target text was sent to embedding API
+    assert captured_request_count["texts"] == 1
     matches = resp.json()["matches"]
     assert matches[0]["complaint_id"] == "pre-1"
     assert matches[0]["similarity"] == 1.0
@@ -129,8 +153,12 @@ def test_detect_duplicates_empty_existing_returns_empty_matches() -> None:
     resp = client.post(
         "/detect-duplicates",
         json={
-            "title": "Water issue",
-            "description": "No water in Block B.",
+            "complaint": {
+                "id": "11111111-1111-1111-1111-111111111111",
+                "title": "Water issue",
+                "description": "No water in Block B.",
+                "location": "Hostel Block B",
+            },
             "existing_complaints": [],
         },
     )

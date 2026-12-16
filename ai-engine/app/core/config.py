@@ -88,7 +88,7 @@ def load_settings() -> Settings:
         llm_model=(os.getenv("LLM_MODEL") or "gemini-2.5-flash").strip(),
         llm_api_key=llm_api_key,
         llm_base_url=(os.getenv("LLM_BASE_URL") or "").strip().rstrip("/"),
-        llm_timeout_seconds=_parse_float("LLM_TIMEOUT_SECONDS", 20.0, min_val=0.1),
+        llm_timeout_seconds=_parse_float("LLM_TIMEOUT_SECONDS", 9.0, min_val=0.1),
         llm_max_retries=_parse_int("LLM_MAX_RETRIES", 1, min_val=0),
         embedding_provider=embedding_provider,
         embedding_model=(os.getenv("EMBEDDING_MODEL") or "gemini-embedding-001").strip(),

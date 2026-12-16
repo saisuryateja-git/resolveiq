@@ -6,7 +6,8 @@ Stateless intelligence microservice for **ResolveIQ** (`ai-engine/`). Converts n
 
 - **Complaint Classification & Extraction (`POST /analyze`):** Category, subcategory, 1-sentence summary, `affected_people`, `duration`, `confidence`, and `reasoning`.
 - **Calibrated Priority Assessment:** 4-level priority rubric (`low`, `medium`, `high`, `critical`) weighing severity, affected people, duration, health/safety impact, and operational disruption—with explicit explanation and non-probability `confidence` disclaimer.
-- **Configurable Department Routing:** Maps to `facilities`, `it_support`, `hostel_administration`, `academics`, `transport`, `security`, `finance`, or `other` (falls back to `other` with uncertainty notes when ambiguous rather than inventing a department).
+- **Configurable Department Routing:** Maps to `facilities`, `hostel_administration`, `academic_office`, `security`, `administration`, `sanitation`, `it_support`, or `other` (falls back to `other` with uncertainty notes when ambiguous rather than inventing a department).
+- **Backend-Aligned Categories:** Strictly emits `maintenance`, `safety`, `cleanliness`, `academics`, `administration`, `hostel`, `infrastructure`, `welfare`, or `other`, with `subcategory` and `duration` capped at 64 chars.
 - **Advisory Next Actions:** Concise, actionable recommendations that never claim an action has already been executed.
 - **Semantic Duplicate Detection (`POST /detect-duplicates`):** Computes cosine similarity via configurable embeddings (`gemini-embedding-001`, `openai_compatible`, or `sentence_transformers`) and reuses backend-supplied `embedding` vectors when provided. Preserves original complaints and returns candidate matches for backend/admin review.
 - **Strict Validation & Safe Failures:** Parses and validates all LLM responses through Pydantic schemas. Returns explicit `502`/`503`/`504` JSON errors instead of fabricating AI outputs on failure.
@@ -71,27 +72,32 @@ Response (`200 OK`):
 
 ### `POST /detect-duplicates`
 
-Request (`existing_complaints[i].embedding` is optional; if omitted, the service embeds the text):
+Request (supports backend nested `complaint` format; `existing_complaints[i].embedding` is optional):
 ```json
 {
-  "title": "Water supply problem",
-  "description": "No water in Hostel Block B.",
+  "complaint": {
+    "id": "11111111-1111-1111-1111-111111111111",
+    "title": "Water supply problem",
+    "description": "No water in Hostel Block B.",
+    "location": "Hostel Block B"
+  },
   "existing_complaints": [
     {
-      "id": "123",
+      "id": "22222222-2222-2222-2222-222222222222",
       "title": "Water issue",
-      "description": "Water supply stopped in Block B."
+      "description": "Water supply stopped in Block B.",
+      "location": "Hostel Block B"
     }
   ]
 }
 ```
 
-Response (`200 OK`):
+Response (`200 OK`, `similarity` clamped to `[0.0, 1.0]`):
 ```json
 {
   "matches": [
     {
-      "complaint_id": "123",
+      "complaint_id": "22222222-2222-2222-2222-222222222222",
       "similarity": 0.91,
       "is_potential_duplicate": true
     }

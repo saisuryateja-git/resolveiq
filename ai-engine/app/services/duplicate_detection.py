@@ -23,7 +23,7 @@ _SENTENCE_TRANSFORMER_CACHE: dict[str, Any] = {}
 
 
 def cosine_similarity(vec_a: list[float] | np.ndarray, vec_b: list[float] | np.ndarray) -> float:
-    """Compute bounded cosine similarity in [-1.0, 1.0], returning 0.0 for zero-norm vectors."""
+    """Compute cosine similarity clamped to [0.0, 1.0], returning 0.0 for zero-norm or negative vectors."""
     a = np.asarray(vec_a, dtype=np.float64)
     b = np.asarray(vec_b, dtype=np.float64)
     if a.ndim != 1 or b.ndim != 1 or a.shape[0] != b.shape[0] or a.shape[0] == 0:
@@ -36,7 +36,7 @@ def cosine_similarity(vec_a: list[float] | np.ndarray, vec_b: list[float] | np.n
     if norm_a == 0.0 or norm_b == 0.0:
         return 0.0
     score = float(np.dot(a, b) / (norm_a * norm_b))
-    return max(-1.0, min(1.0, round(score, 4)))
+    return max(0.0, min(1.0, round(score, 4)))
 
 
 def _complaint_to_text(title: str, description: str, location: str | None) -> str:
@@ -54,7 +54,13 @@ class DuplicateDetectionService:
 
     async def detect_duplicates(self, request: DuplicateDetectionRequest) -> DuplicateDetectionResponse:
         """Compare incoming complaint against backend-supplied complaints/embeddings."""
-        if not request.existing_complaints:
+        target_id = request.target_id
+        candidates = [
+            item
+            for item in request.existing_complaints
+            if target_id is None or item.id != target_id
+        ]
+        if not candidates:
             return DuplicateDetectionResponse(matches=[])
 
         threshold = (
@@ -64,11 +70,15 @@ class DuplicateDetectionService:
         )
 
         # Determine which texts need embedding calls (reuse backend-supplied vectors where available).
-        target_text = _complaint_to_text(request.title, request.description, request.location)
+        target_text = _complaint_to_text(
+            request.target_title,
+            request.target_description,
+            request.target_location,
+        )
         texts_to_embed: list[str] = [target_text]
         missing_indices: list[int] = []
 
-        for idx, item in enumerate(request.existing_complaints):
+        for idx, item in enumerate(candidates):
             if item.embedding is None:
                 missing_indices.append(idx)
                 texts_to_embed.append(_complaint_to_text(item.title, item.description, item.location))
@@ -81,7 +91,7 @@ class DuplicateDetectionService:
             existing_vectors[complaint_idx] = vectors[pos]
 
         matches: list[DuplicateMatch] = []
-        for idx, item in enumerate(request.existing_complaints):
+        for idx, item in enumerate(candidates):
             vec = item.embedding if item.embedding is not None else existing_vectors[idx]
             similarity = cosine_similarity(target_vector, vec)
             matches.append(

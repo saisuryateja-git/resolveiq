@@ -3,17 +3,107 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from pydantic import ValidationError
 
 from app.core.exceptions import LLMValidationError
-from app.schemas.analysis import AnalysisResponse, DepartmentId
+from app.schemas.analysis import AnalysisResponse, CategoryId, DepartmentId
 from app.schemas.complaint import ComplaintInput
 from app.services.department import format_department_prompt_block, normalize_department
 from app.services.llm_service import LLMService
 from app.services.priority import format_priority_prompt_block, normalize_priority
 from app.services.recommendations import sanitize_recommendations
+
+_CATEGORY_DESCRIPTIONS: tuple[tuple[CategoryId, str, tuple[str, ...]], ...] = (
+    (
+        CategoryId.MAINTENANCE,
+        "Repairs, water supply, power/electrical outages, plumbing, HVAC, equipment fixes.",
+        ("maintenance", "plumbing", "electrical", "water_supply", "utilities", "repair", "hvac"),
+    ),
+    (
+        CategoryId.SAFETY,
+        "Physical hazards, fire/chemical risk, campus security, theft, unauthorized access, emergency.",
+        ("safety", "security", "hazard", "emergency", "fire", "theft", "campus_security"),
+    ),
+    (
+        CategoryId.CLEANLINESS,
+        "Sanitation, washroom hygiene, waste/garbage collection, housekeeping, pests.",
+        ("cleanliness", "sanitation", "hygiene", "housekeeping", "waste", "garbage", "cleaning"),
+    ),
+    (
+        CategoryId.ACADEMICS,
+        "Classes, exams, grading, faculty, library, labs, course registration.",
+        ("academics", "academic", "exams", "examination", "grading", "library", "faculty", "course"),
+    ),
+    (
+        CategoryId.ADMINISTRATION,
+        "Administrative processes, billing, fees, finance, refunds, ID cards, transport coordination.",
+        (
+            "administration",
+            "admin",
+            "billing",
+            "finance",
+            "fees",
+            "refund",
+            "transport",
+            "transportation",
+            "registrar",
+        ),
+    ),
+    (
+        CategoryId.HOSTEL,
+        "Hostel rooms, mess/dining food quality, wardens, curfew, laundry, dormitory living.",
+        ("hostel", "dormitory", "mess", "dining", "housing", "room", "warden"),
+    ),
+    (
+        CategoryId.INFRASTRUCTURE,
+        "Campus Wi-Fi/IT networks, portals, buildings, roads, elevators, streetlights.",
+        (
+            "infrastructure",
+            "it_infrastructure",
+            "it",
+            "it_support",
+            "network",
+            "wifi",
+            "internet",
+            "buildings",
+            "roads",
+        ),
+    ),
+    (
+        CategoryId.WELFARE,
+        "Student health, counseling, accessibility, scholarships/support, well-being.",
+        ("welfare", "health", "medical", "counseling", "student_welfare", "accessibility"),
+    ),
+    (
+        CategoryId.OTHER,
+        "Ambiguous or uncategorized complaints not clearly matching another category.",
+        ("other", "general", "unknown", "ambiguous", "unclear"),
+    ),
+)
+
+_CATEGORY_ALIAS_MAP: dict[str, CategoryId] = {}
+for _cat_id, _cat_desc, _cat_aliases in _CATEGORY_DESCRIPTIONS:
+    _CATEGORY_ALIAS_MAP[_cat_id.value] = _cat_id
+    for _alias in _cat_aliases:
+        _CATEGORY_ALIAS_MAP[re.sub(r"[^a-z0-9]+", "_", _alias.lower()).strip("_")] = _cat_id
+
+
+def format_category_prompt_block() -> str:
+    """Format allowed category taxonomy for LLM prompt injection."""
+    return "\n".join(f'- "{cid.value}": {desc}' for cid, desc, _ in _CATEGORY_DESCRIPTIONS)
+
+
+def normalize_category(raw: object) -> CategoryId:
+    """Map raw LLM category label onto the exact 9-value backend CategoryId enum."""
+    if isinstance(raw, CategoryId):
+        return raw
+    if not isinstance(raw, str) or not raw.strip():
+        return CategoryId.OTHER
+    key = re.sub(r"[^a-z0-9]+", "_", raw.strip().lower()).strip("_")
+    return _CATEGORY_ALIAS_MAP.get(key, CategoryId.OTHER)
 
 
 def _build_system_prompt() -> str:
@@ -21,16 +111,23 @@ def _build_system_prompt() -> str:
         "You are ResolveIQ's AI incident intelligence service. Analyze a natural-language complaint and "
         "return ONLY a single valid JSON object matching the exact schema below.\n\n"
         "Required JSON fields:\n"
-        '- "category": short lowercase snake_case domain category (e.g., "maintenance", "it_infrastructure", "hostel", "academic", "security", "transport", "billing", "other")\n'
-        '- "subcategory": short lowercase snake_case issue type (e.g., "water_supply", "wifi_outage", "plumbing")\n'
-        '- "priority": one of "low", "medium", "high", "critical"\n'
-        '- "department": one of "facilities", "it_support", "hostel_administration", "academics", "transport", "security", "finance", "other"\n'
-        '- "summary": concise 1-sentence factual summary of the complaint\n'
-        '- "affected_people": integer count if stated or clearly implied, otherwise null\n'
-        '- "duration": duration string if stated (e.g., "2 days"), otherwise null\n'
-        '- "recommended_actions": array of 2 to 5 specific, actionable, concise next steps for staff (never claim an action has already been performed)\n'
-        '- "confidence": float between 0.0 and 1.0 reflecting classification certainty (treat as model estimate, not verified probability; lower when complaint is vague)\n'
-        '- "reasoning": concise explanation of why the priority and department were selected (explicitly note uncertainty if the complaint is ambiguous)\n\n'
+        '- "category": MUST be exactly one of: "maintenance", "safety", "cleanliness", "academics", '
+        '"administration", "hostel", "infrastructure", "welfare", "other"\n'
+        '- "subcategory": short lowercase snake_case issue type, max 64 chars (e.g., "water_supply", "wifi_outage")\n'
+        '- "priority": MUST be one of "low", "medium", "high", "critical"\n'
+        '- "department": MUST be exactly one of: "facilities", "hostel_administration", "academic_office", '
+        '"security", "administration", "sanitation", "it_support", "other"\n'
+        '- "summary": concise 1-sentence factual summary (1 to 1000 chars)\n'
+        '- "affected_people": non-negative integer count if stated or clearly implied, otherwise null\n'
+        '- "duration": duration string if stated (max 64 chars, e.g., "2 days"), otherwise null\n'
+        '- "recommended_actions": array of 2 to 5 specific, actionable, concise next steps for staff '
+        "(never claim an action has already been performed)\n"
+        '- "confidence": float between 0.0 and 1.0 reflecting classification certainty (treat as model estimate, '
+        "not verified probability; lower when complaint is vague)\n"
+        '- "reasoning": concise explanation of why the priority and department were selected '
+        "(explicitly note uncertainty if the complaint is ambiguous)\n\n"
+        "Category options:\n"
+        f"{format_category_prompt_block()}\n\n"
         f"{format_priority_prompt_block()}\n\n"
         "Department options (use 'other' and state uncertainty in 'reasoning' if ambiguous — never invent a department):\n"
         f"{format_department_prompt_block()}\n\n"
@@ -64,12 +161,18 @@ class ComplaintAnalyzer:
     @staticmethod
     def _validate_and_normalize(raw: dict[str, Any]) -> AnalysisResponse:
         try:
+            category = normalize_category(raw.get("category"))
             department, is_uncertain_dept = normalize_department(raw.get("department"))
             priority = normalize_priority(raw.get("priority"))
             actions = sanitize_recommendations(raw.get("recommended_actions"))
 
             reasoning = str(raw.get("reasoning") or "").strip()
-            if is_uncertain_dept and department == DepartmentId.OTHER and "uncertain" not in reasoning.lower() and "ambiguous" not in reasoning.lower():
+            if (
+                is_uncertain_dept
+                and department == DepartmentId.OTHER
+                and "uncertain" not in reasoning.lower()
+                and "ambiguous" not in reasoning.lower()
+            ):
                 reasoning = (
                     f"{reasoning} (Department mapping is uncertain/ambiguous based on the provided details; "
                     f"routed to 'other' for human triage.)"
@@ -87,7 +190,7 @@ class ComplaintAnalyzer:
             confidence = round(float(confidence_raw), 4)
 
             normalized = {
-                "category": raw.get("category"),
+                "category": category.value,
                 "subcategory": raw.get("subcategory"),
                 "priority": priority.value,
                 "department": department.value,

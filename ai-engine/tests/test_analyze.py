@@ -9,7 +9,7 @@ import httpx
 from fastapi.testclient import TestClient
 
 from app.api.routes.analyze import get_complaint_analyzer
-from app.core.config import Settings
+from app.core.config import Settings, load_settings
 from app.main import create_app
 from app.services.classification import ComplaintAnalyzer
 from app.services.llm_service import LLMService
@@ -25,7 +25,7 @@ def _make_settings(**overrides) -> Settings:
         llm_model="gemini-2.5-flash",
         llm_api_key="test-key",
         llm_base_url="",
-        llm_timeout_seconds=5.0,
+        llm_timeout_seconds=9.0,
         llm_max_retries=1,
         embedding_provider="gemini",
         embedding_model="gemini-embedding-001",
@@ -40,6 +40,15 @@ def _make_settings(**overrides) -> Settings:
 def _gemini_payload(structured_json: dict | str) -> dict:
     text = structured_json if isinstance(structured_json, str) else json.dumps(structured_json)
     return {"candidates": [{"content": {"parts": [{"text": text}]}}]}
+
+
+def test_default_timeout_fits_within_backend_read_budget(monkeypatch) -> None:
+    monkeypatch.delenv("LLM_TIMEOUT_SECONDS", raising=False)
+    monkeypatch.delenv("LLM_MAX_RETRIES", raising=False)
+    settings = load_settings()
+    assert settings.llm_timeout_seconds == 9.0
+    assert settings.llm_max_retries == 1
+    assert settings.llm_timeout_seconds * (settings.llm_max_retries + 1) < 20.0
 
 
 def test_health_endpoint_does_not_leak_secrets(monkeypatch) -> None:
@@ -102,9 +111,45 @@ def test_analyze_critical_water_supply_complaint() -> None:
     assert body["confidence"] == 0.92
 
 
+def test_analyze_maps_alias_category_department_and_caps_64_char_fields() -> None:
+    llm_output = {
+        "category": "it_infrastructure",
+        "subcategory": "campus_wireless_network_authentication_portal_intermittent_disconnects_block_c",
+        "priority": "high",
+        "department": "finance",
+        "summary": "Portal and billing fee payment timeout.",
+        "affected_people": 12,
+        "duration": "ongoing for approximately three consecutive weekdays since Monday morning",
+        "recommended_actions": ["Verify gateway logs"],
+        "confidence": 0.81,
+        "reasoning": "Affects multiple students attempting fee submission.",
+    }
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=_gemini_payload(llm_output))
+
+    app = create_app()
+    mock_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    app.dependency_overrides[get_complaint_analyzer] = lambda: ComplaintAnalyzer(
+        LLMService(_make_settings(), http_client=mock_client)
+    )
+
+    client = TestClient(app)
+    resp = client.post(
+        "/analyze",
+        json={"title": "Portal issue", "description": "Fee portal timing out."},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["category"] == "infrastructure"
+    assert body["department"] == "administration"
+    assert len(body["subcategory"]) <= 64
+    assert len(body["duration"]) <= 64
+
+
 def test_analyze_low_priority_and_ambiguous_department_fallback() -> None:
     llm_output = {
-        "category": "general",
+        "category": "unrecognized_category",
         "subcategory": "unclear_request",
         "priority": "low",
         "department": "unknown_mystery_dept",
@@ -132,6 +177,7 @@ def test_analyze_low_priority_and_ambiguous_department_fallback() -> None:
     )
     assert resp.status_code == 200
     body = resp.json()
+    assert body["category"] == "other"
     assert body["priority"] == "low"
     assert body["department"] == "other"
     assert "uncertain" in body["reasoning"].lower()
@@ -194,7 +240,7 @@ def test_analyze_schema_invalid_llm_output_returns_502() -> None:
     bad_schema = {
         "category": "maintenance",
         "subcategory": "power",
-        "priority": "super_urgent",  # Invalid enum
+        "priority": "super_urgent",
         "department": "facilities",
         "summary": "Power outage.",
         "recommended_actions": ["Inspect breaker"],
@@ -223,7 +269,7 @@ def test_analyze_schema_invalid_llm_output_returns_502() -> None:
 def test_analyze_retries_transient_503_and_succeeds() -> None:
     calls = {"count": 0}
     valid = {
-        "category": "it_infrastructure",
+        "category": "infrastructure",
         "subcategory": "wifi_outage",
         "priority": "high",
         "department": "it_support",
@@ -254,6 +300,7 @@ def test_analyze_retries_transient_503_and_succeeds() -> None:
     )
     assert resp.status_code == 200
     assert calls["count"] == 2
+    assert resp.json()["category"] == "infrastructure"
     assert resp.json()["department"] == "it_support"
 
 
