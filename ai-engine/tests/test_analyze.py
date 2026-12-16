@@ -109,6 +109,8 @@ def test_analyze_critical_water_supply_complaint() -> None:
     assert body["duration"] == "2 days"
     assert len(body["recommended_actions"]) == 3
     assert body["confidence"] == 0.92
+    assert body["auto_dispatch_eligible"] is True
+    assert body["triage_mode"] == "auto_assign_with_override"
 
 
 def test_analyze_maps_alias_category_department_and_caps_64_char_fields() -> None:
@@ -180,6 +182,8 @@ def test_analyze_low_priority_and_ambiguous_department_fallback() -> None:
     assert body["category"] == "other"
     assert body["priority"] == "low"
     assert body["department"] == "other"
+    assert body["auto_dispatch_eligible"] is False
+    assert body["triage_mode"] == "human_review_required"
     assert "uncertain" in body["reasoning"].lower()
 
 

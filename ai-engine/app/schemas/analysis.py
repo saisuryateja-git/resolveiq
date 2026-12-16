@@ -44,6 +44,13 @@ class DepartmentId(str, Enum):
     OTHER = "other"
 
 
+class TriageMode(str, Enum):
+    """Guardrailed autonomy routing recommendation."""
+
+    AUTO_ASSIGN_WITH_OVERRIDE = "auto_assign_with_override"
+    HUMAN_REVIEW_REQUIRED = "human_review_required"
+
+
 def _to_snake_case(value: str) -> str:
     cleaned = re.sub(r"[^a-zA-Z0-9]+", "_", value.strip().lower()).strip("_")
     return cleaned
@@ -62,6 +69,8 @@ class AnalysisResponse(BaseModel):
     recommended_actions: list[str] = Field(..., min_length=1, max_length=8)
     confidence: float = Field(..., ge=0.0, le=1.0)
     reasoning: str = Field(..., min_length=1, max_length=1000)
+    triage_mode: TriageMode = Field(default=TriageMode.HUMAN_REVIEW_REQUIRED)
+    auto_dispatch_eligible: bool = Field(default=False)
 
     @field_validator("subcategory", mode="before")
     @classmethod

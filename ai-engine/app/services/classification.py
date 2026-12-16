@@ -9,7 +9,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from app.core.exceptions import LLMValidationError
-from app.schemas.analysis import AnalysisResponse, CategoryId, DepartmentId
+from app.schemas.analysis import AnalysisResponse, CategoryId, DepartmentId, TriageMode
 from app.schemas.complaint import ComplaintInput
 from app.services.department import format_department_prompt_block, normalize_department
 from app.services.llm_service import LLMService
@@ -189,6 +189,17 @@ class ComplaintAnalyzer:
                 raise ValueError("Missing confidence field.")
             confidence = round(float(confidence_raw), 4)
 
+            auto_dispatch_eligible = (
+                confidence >= 0.80
+                and department != DepartmentId.OTHER
+                and category != CategoryId.OTHER
+            )
+            triage_mode = (
+                TriageMode.AUTO_ASSIGN_WITH_OVERRIDE
+                if auto_dispatch_eligible
+                else TriageMode.HUMAN_REVIEW_REQUIRED
+            )
+
             normalized = {
                 "category": category.value,
                 "subcategory": raw.get("subcategory"),
@@ -200,6 +211,8 @@ class ComplaintAnalyzer:
                 "recommended_actions": actions,
                 "confidence": confidence,
                 "reasoning": reasoning,
+                "triage_mode": triage_mode.value,
+                "auto_dispatch_eligible": auto_dispatch_eligible,
             }
             return AnalysisResponse.model_validate(normalized)
         except (ValidationError, ValueError, TypeError) as exc:
