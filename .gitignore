@@ -6,7 +6,7 @@
 **/.env.*
 !**/.env.example
 
-# Python
+# Python & Databases
 __pycache__/
 *.py[cod]
 *.egg-info/
@@ -17,6 +17,10 @@ venv/
 .ruff_cache/
 htmlcov/
 .coverage
+*.db
+*.sqlite
+**/*.db
+outbox/
 
 # Node / frontend
 node_modules/

@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ResolveIQ · WhatsApp Dispatch Console</title>
+  <style>
+    :root {
+      --bg: #0B1120;
+      --card: #111827;
+      --border: #1E293B;
+      --ink: #F8FAFC;
+      --muted: #94A3B8;
+      --blue: #3B82F6;
+      --cyan: #06B6D4;
+      --green: #10B981;
+      --amber: #F59E0B;
+      --red: #EF4444;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: var(--bg); color: var(--ink); font-family: Inter, system-ui, sans-serif; padding: 24px; line-height: 1.45; }
+    .wrap { max-width: 1120px; margin: 0 auto; display: grid; gap: 18px; }
+    header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; border-bottom: 1px solid var(--border); padding-bottom: 14px; }
+    .brand { font-size: 1.35rem; font-weight: 800; letter-spacing: -0.02em; }
+    .brand span { color: var(--blue); }
+    .pill { font-size: 0.78rem; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--card); color: var(--muted); }
+    .pill.ok { color: var(--green); border-color: rgba(16,185,129,0.4); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 18px; }
+    h2 { font-size: 0.95rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--cyan); margin-bottom: 12px; }
+    label { display: block; font-size: 0.8rem; color: var(--muted); margin: 8px 0 4px; }
+    input, textarea, select { width: 100%; background: #0F172A; border: 1px solid var(--border); color: var(--ink); border-radius: 8px; padding: 9px 11px; font-size: 0.88rem; }
+    button { margin-top: 12px; background: var(--blue); color: #fff; border: 0; border-radius: 8px; padding: 10px 14px; font-weight: 600; cursor: pointer; font-size: 0.88rem; }
+    button.secondary { background: #1E293B; }
+    button.green { background: #059669; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+    th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { color: var(--muted); font-weight: 600; font-size: 0.75rem; text-transform: uppercase; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.74rem; font-weight: 600; }
+    .critical { background: rgba(239,68,68,0.18); color: #FCA5A5; }
+    .high { background: rgba(245,158,11,0.18); color: #FCD34D; }
+    .medium { background: rgba(59,130,246,0.18); color: #93C5FD; }
+    .low { background: rgba(148,163,184,0.18); color: #CBD5E1; }
+    .resolved { background: rgba(16,185,129,0.18); color: #6EE7B7; }
+    .dispatched { background: rgba(6,182,212,0.18); color: #67E8F9; }
+    .mono { font-family: ui-monospace, monospace; font-size: 0.78rem; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <div class="brand">RESOLVE<span>IQ</span> · WhatsApp Dispatch</div>
+        <div class="mono">Meta Cloud API Webhook: <code>/api/whatsapp/webhook</code></div>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <span class="pill" id="metaPill">Meta API: Checking...</span>
+        <span class="pill" id="smtpPill">SMTP: Checking...</span>
+      </div>
+    </header>
+
+    <div class="grid">
+      <div class="card">
+        <h2>1. Customer WhatsApp Complaint</h2>
+        <label>Customer Phone</label>
+        <input id="custPhone" value="919876543210" />
+        <label>Complaint Message</label>
+        <textarea id="custMsg" rows="3">Water is leaking from the bathroom pipe in Hostel Block B since morning.</textarea>
+        <button onclick="sendCustomer()">Send Complaint → Sort &amp; Dispatch</button>
+      </div>
+
+      <div class="card">
+        <h2>2. Plumber Reply ("dn")</h2>
+        <label>Assigned Technician</label>
+        <select id="workerPhone"></select>
+        <label>WhatsApp Reply</label>
+        <input id="workerMsg" value="dn" />
+        <button class="green" onclick="sendWorkerReply()">Send "dn" → Resolve &amp; Confirm Customer</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Relevancy-Sorted Queue (DB)</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Ticket</th>
+            <th>Priority &amp; Relevancy</th>
+            <th>Department &amp; Mail Log</th>
+            <th>Assigned Plumber</th>
+            <th>Status &amp; Timestamps</th>
+          </tr>
+        </thead>
+        <tbody id="queueBody"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>WhatsApp &amp; Email Audit Trail</h2>
+      <div id="logsBox" class="mono" style="white-space:pre-wrap; max-height:220px; overflow:auto;"></div>
+    </div>
+  </div>
+
+  <script>
+    async function refresh() {
+      const [h, q, w, l] = await Promise.all([
+        fetch('/health').then(r => r.json()),
+        fetch('/api/queue').then(r => r.json()),
+        fetch('/api/workers').then(r => r.json()),
+        fetch('/api/logs').then(r => r.json()),
+      ]);
+      const mp = document.getElementById('metaPill');
+      mp.textContent = h.meta_whatsapp_configured ? 'Meta API: Connected' : 'Meta API: Local Simulator (add key in .env)';
+      mp.className = 'pill ' + (h.meta_whatsapp_configured ? 'ok' : '');
+      const sp = document.getElementById('smtpPill');
+      sp.textContent = h.smtp_configured ? 'SMTP: Live' : 'SMTP: Local Mail Log';
+      sp.className = 'pill ' + (h.smtp_configured ? 'ok' : '');
+
+      const sel = document.getElementById('workerPhone');
+      sel.innerHTML = w.workers.map(x => `<option value="${x.phone}">${x.name} (${x.is_available ? 'Available' : 'Busy: ' + x.active_ticket_code})</option>`).join('');
+
+      document.getElementById('queueBody').innerHTML = q.queue.map(c => `
+        <tr>
+          <td><strong>${c.ticket_code}</strong><div class="mono">${c.customer_phone}</div></td>
+          <td><span class="badge ${c.priority}">${c.priority.toUpperCase()}</span> <span class="mono">rel ${c.relevancy_score}</span><div style="margin-top:4px">${c.summary}</div></td>
+          <td>${c.department_id} (${c.specialty})<div class="mono">${c.email_sent_to} [${c.email_status}]</div></td>
+          <td>${c.assigned_worker || 'Unassigned'}</td>
+          <td><span class="badge ${c.status}">${c.status.toUpperCase()}</span><div class="mono">In: ${c.created_at?.slice(11,19)}Z${c.resolved_at ? ' · Done: ' + c.resolved_at.slice(11,19) + 'Z' : ''}</div></td>
+        </tr>
+      `).join('');
+
+      const waLines = l.whatsapp.slice(0, 8).map(m => `[WA ${m.direction.toUpperCase()} · ${m.role} · ${m.delivery_status}] ${m.recipient_or_sender}: ${m.message_text}`);
+      const mailLines = l.emails.slice(0, 4).map(e => `[MAIL ${e.delivery_status}] -> ${e.recipient_email} | ${e.subject}`);
+      document.getElementById('logsBox').textContent = [...waLines, ...mailLines].join('\n');
+    }
+
+    async function sendCustomer() {
+      await fetch('/api/simulate/customer', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          phone: document.getElementById('custPhone').value,
+          message: document.getElementById('custMsg').value,
+        }),
+      });
+      await refresh();
+    }
+
+    async function sendWorkerReply() {
+      await fetch('/api/simulate/worker-reply', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          phone: document.getElementById('workerPhone').value,
+          message: document.getElementById('workerMsg').value,
+        }),
+      });
+      await refresh();
+    }
+
+    refresh();
+  </script>
+</body>
+</html>
