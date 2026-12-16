@@ -1,47 +1,69 @@
 export type UserRole = 'student' | 'admin';
 
 export type ComplaintCategory =
-  | 'Plumbing'
-  | 'Electrical'
-  | 'Furniture'
-  | 'Network & Wi-Fi'
-  | 'Housekeeping'
-  | 'Maintenance'
-  | 'Security';
+  | 'maintenance'
+  | 'safety'
+  | 'cleanliness'
+  | 'academics'
+  | 'administration'
+  | 'hostel'
+  | 'infrastructure'
+  | 'welfare'
+  | 'other';
 
 export type PriorityLevel = 'low' | 'medium' | 'high' | 'critical';
 
-export type IncidentStatus =
+export type DepartmentId =
+  | 'facilities'
+  | 'hostel_administration'
+  | 'academic_office'
+  | 'security'
+  | 'administration'
+  | 'sanitation'
+  | 'it_support'
+  | 'other';
+
+// Alias retained for component ergonomics
+export type DepartmentName = DepartmentId;
+
+export type ComplaintStatus =
   | 'submitted'
-  | 'ai_analysed'
+  | 'under_review'
+  | 'in_incident'
+  | 'resolved'
+  | 'rejected'
+  | 'closed';
+
+export type AIAnalysisStatus = 'pending' | 'completed' | 'failed';
+
+export type IncidentStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
+
+export type AssignmentStatus =
   | 'assigned'
   | 'in_progress'
-  | 'resolved'
-  | 'rejected';
+  | 'completed'
+  | 'cancelled';
 
-export type DepartmentName =
-  | 'Maintenance Department'
-  | 'Electrical & HVAC'
-  | 'IT & Campus Network'
-  | 'Housekeeping Services'
-  | 'Carpentry & Fixtures'
-  | 'Campus Security';
+export type DuplicateMatchStatus = 'pending' | 'confirmed' | 'dismissed';
+
+export type TriageMode =
+  | 'auto_assign_with_override'
+  | 'human_review_required';
 
 export interface User {
   id: string;
+  name: string;
   fullName: string;
   email: string;
   role: UserRole;
-  hostelBlock?: string;
-  roomNumber?: string;
-  studentId?: string;
-  department?: string;
-  avatarUrl?: string;
+  isActive: boolean;
   createdAt: string;
 }
 
 export interface AuthResponse {
-  token: string;
+  accessToken: string;
+  tokenType: string;
+  expiresIn: number;
   user: User;
 }
 
@@ -54,98 +76,101 @@ export interface RegisterPayload {
   fullName: string;
   email: string;
   password: string;
-  role: UserRole;
-  hostelBlock?: string;
-  roomNumber?: string;
-}
-
-export interface EvidenceAttachment {
-  id: string;
-  name: string;
-  url: string;
-  mimeType: string;
-  sizeBytes?: number;
 }
 
 export interface AIAnalysis {
-  summary: string;
+  id: string;
   category: ComplaintCategory;
   subcategory: string;
   priority: PriorityLevel;
-  recommendedDepartment: DepartmentName;
+  department: DepartmentId;
+  summary: string;
+  affectedPeople: number | null;
+  duration: string | null;
   recommendedActions: string[];
-  approvalStatus: 'pending_review' | 'approved' | 'rejected';
-  reviewedBy?: string;
-  reviewedAt?: string;
-  analysedAt: string;
-}
-
-export interface StatusHistory {
-  id: string;
-  status: IncidentStatus;
-  label: string;
-  note?: string;
-  actorName: string;
-  actorRole: UserRole | 'system';
-  timestamp: string;
-}
-
-export interface Assignment {
-  id: string;
-  incidentId: string;
-  complaintId: string;
-  referenceCode: string;
-  complaintTitle: string;
-  hostelBlock: string;
-  roomNumber: string;
-  priority: PriorityLevel;
-  department: DepartmentName;
-  assigneeName?: string;
-  assignedBy: string;
-  assignedAt: string;
-  status: 'assigned' | 'accepted' | 'in_progress' | 'completed';
-  notes?: string;
+  confidence: number;
+  reasoning: string;
+  createdAt: string;
+  triageMode: TriageMode;
+  autoDispatchEligible: boolean;
 }
 
 export interface Complaint {
   id: string;
   referenceCode: string;
-  studentId: string;
-  studentName: string;
-  studentEmail: string;
   title: string;
   description: string;
-  hostelBlock: string;
-  roomNumber: string;
-  manualCategory?: ComplaintCategory;
-  evidence: EvidenceAttachment[];
-  status: IncidentStatus;
-  priority?: PriorityLevel;
-  category?: ComplaintCategory;
-  assignedDepartment?: DepartmentName;
-  aiAnalysis?: AIAnalysis;
-  incidentId?: string;
-  resolutionNotes?: string;
-  resolvedAt?: string;
-  statusHistory: StatusHistory[];
+  location: string;
+  status: ComplaintStatus;
+  aiStatus: AIAnalysisStatus;
+  submittedById: string;
+  incidentId: string | null;
   createdAt: string;
   updatedAt: string;
+  analysis: AIAnalysis | null;
+  // Derived convenience accessors from analysis
+  priority?: PriorityLevel;
+  category?: ComplaintCategory;
+  assignedDepartment?: DepartmentId;
+}
+
+export interface PaginatedResponse<T> {
+  items: T[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface DuplicateOfSummary {
+  id: string;
+  referenceCode: string;
+  title: string;
+  status: ComplaintStatus;
+  submittedById: string;
+  createdAt: string;
+}
+
+export interface DuplicateMatch {
+  id: string;
+  complaintId: string;
+  duplicateOfId: string;
+  similarity: number;
+  status: DuplicateMatchStatus;
+  reviewedById: string | null;
+  reviewedAt: string | null;
+  createdAt: string;
+  duplicateOf: DuplicateOfSummary;
 }
 
 export interface Incident {
   id: string;
   referenceCode: string;
-  complaintId: string;
-  complaint: Complaint;
-  status: IncidentStatus;
-  priority: PriorityLevel;
+  title: string;
+  description: string;
   category: ComplaintCategory;
-  assignedDepartment?: DepartmentName;
-  assigneeName?: string;
-  aiAnalysis?: AIAnalysis;
-  resolutionNotes?: string;
-  resolvedAt?: string;
-  statusHistory: StatusHistory[];
+  priority: PriorityLevel;
+  department: DepartmentId;
+  status: IncidentStatus;
+  createdById: string;
+  approvedById: string | null;
+  resolvedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  complaints: Complaint[];
+}
+
+export interface Assignment {
+  id: string;
+  incidentId: string;
+  incidentReferenceCode: string;
+  assigneeName: string;
+  assigneeContact: string | null;
+  assignedToUserId: string | null;
+  department: DepartmentId;
+  notes: string | null;
+  status: AssignmentStatus;
+  assignedById: string;
+  completedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -153,47 +178,64 @@ export interface Incident {
 export interface CreateComplaintPayload {
   title: string;
   description: string;
-  hostelBlock: string;
-  roomNumber: string;
-  manualCategory?: ComplaintCategory;
-  evidence?: EvidenceAttachment[];
+  location: string;
+}
+
+export interface UpdateComplaintPayload {
+  title?: string;
+  description?: string;
+  location?: string;
+  status?: ComplaintStatus;
 }
 
 export interface CreateIncidentPayload {
-  complaintId: string;
-  priority?: PriorityLevel;
-  assignedDepartment?: DepartmentName;
+  title: string;
+  description: string;
+  category?: ComplaintCategory;
+  priority: PriorityLevel;
+  department: DepartmentId;
+  complaintIds: string[];
 }
 
 export interface UpdateIncidentStatusPayload {
   status: IncidentStatus;
   note?: string;
-  resolutionNotes?: string;
-  approvalStatus?: 'approved' | 'rejected';
 }
 
 export interface CreateAssignmentPayload {
   incidentId: string;
-  department: DepartmentName;
-  assigneeName?: string;
+  assigneeName: string;
+  assigneeContact?: string;
+  assignedToUserId?: string;
+  department?: DepartmentId;
   notes?: string;
 }
 
 export interface UpdateAssignmentPayload {
-  department?: DepartmentName;
+  status?: AssignmentStatus;
   assigneeName?: string;
-  status?: Assignment['status'];
-  notes?: string;
+  assigneeContact?: string | null;
+  assignedToUserId?: string | null;
+  department?: DepartmentId;
+  notes?: string | null;
 }
 
 export interface AnalyticsOverview {
   totalComplaints: number;
+  complaintsByStatus: Record<ComplaintStatus, number>;
+  complaintsByPriority: Partial<Record<PriorityLevel, number>>;
+  complaintsByDepartment: Partial<Record<DepartmentId, number>>;
+  aiAnalysis: Record<AIAnalysisStatus, number>;
+  totalIncidents: number;
+  incidentsByStatus: Record<IncidentStatus, number>;
+  totalAssignments: number;
+  assignmentsByStatus: Record<AssignmentStatus, number>;
+  resolvedIncidents: number;
+  resolutionRate: number;
+  averageResolutionHours: number | null;
+  // Derived UI distributions
   openIncidents: number;
   criticalIncidents: number;
-  resolvedIncidents: number;
-  pendingIncidents: number;
-  inProgressIncidents: number;
-  averageResolutionHours?: number;
   priorityDistribution: Array<{
     priority: PriorityLevel;
     label: string;
@@ -203,23 +245,28 @@ export interface AnalyticsOverview {
     category: string;
     count: number;
   }>;
-  statusDistribution: Array<{
-    status: string;
-    count: number;
-  }>;
 }
 
 export interface DepartmentAnalytics {
-  department: DepartmentName;
-  assignedCount: number;
-  inProgressCount: number;
-  resolvedCount: number;
-  avgResolutionHours?: number;
+  department: DepartmentId;
+  complaints: number;
+  incidents: number;
+  openIncidents: number;
+  resolvedIncidents: number;
+  assignments: number;
 }
 
 export interface TrendPoint {
+  date: string;
   period: string;
-  submitted: number;
-  resolved: number;
-  critical: number;
+  complaints: number;
+  incidents: number;
+  resolvedIncidents: number;
+}
+
+export interface TrendsOverview {
+  days: number;
+  fromDate: string;
+  toDate: string;
+  series: TrendPoint[];
 }

@@ -3,13 +3,16 @@ import uuid
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, joinedload
 
+from app.core.config import get_settings
 from app.core.enums import (
     AIAnalysisStatus,
+    AssignmentStatus,
     COMPLAINT_TRANSITIONS,
     Category,
     ComplaintStatus,
     Department,
     DuplicateMatchStatus,
+    IncidentStatus,
     Priority,
     Role,
 )
@@ -23,21 +26,27 @@ from app.core.errors import (
 )
 from app.database.models import (
     AIAnalysis,
+    Assignment,
     Complaint,
     DuplicateMatch,
+    Incident,
     StatusHistory,
     User,
     utcnow,
 )
-from app.schemas.ai import AITextComplaint
+from app.schemas.ai import AIAnalysisPayload, AITextComplaint
 from app.schemas.complaint import (
     ComplaintCreate,
     ComplaintUpdate,
     DuplicateMatchOut,
     DuplicateMatchUpdate,
 )
-from app.services import ai_service
+from app.services import ai_service, whatsapp_service
 from app.services.ai_service import AIServiceError
+
+AUTO_DISPATCH_NOTE = (
+    "Auto-assigned via AI Guardrailed Autonomy (admin override enabled)"
+)
 
 AI_COMPLAINT_FIELDS = (
     "category",
@@ -76,8 +85,10 @@ def _to_ai_text(complaint: Complaint) -> AITextComplaint:
     )
 
 
-def _store_analysis(db: Session, complaint: Complaint, payload) -> None:
-    values = payload.model_dump()
+def _store_analysis(
+    db: Session, complaint: Complaint, payload: AIAnalysisPayload
+) -> None:
+    values = {field: getattr(payload, field) for field in AI_COMPLAINT_FIELDS}
     if complaint.analysis is None:
         analysis = AIAnalysis(complaint_id=complaint.id, **values)
         db.add(analysis)
@@ -88,7 +99,111 @@ def _store_analysis(db: Session, complaint: Complaint, payload) -> None:
     complaint.ai_status = AIAnalysisStatus.completed
 
 
-def run_analysis_best_effort(db: Session, complaint: Complaint) -> None:
+def _resolve_auto_dispatch_actor_id(db: Session, complaint: Complaint) -> uuid.UUID:
+    admin = db.scalars(
+        select(User)
+        .where(User.role == Role.admin, User.is_active.is_(True))
+        .order_by(User.created_at.asc())
+    ).first()
+    return admin.id if admin is not None else complaint.submitted_by_id
+
+
+def _maybe_auto_dispatch(
+    db: Session, complaint: Complaint, payload: AIAnalysisPayload
+) -> tuple[Incident, Assignment] | None:
+    settings = get_settings()
+    if not (settings.auto_dispatch_enabled and payload.auto_dispatch_eligible):
+        return None
+    if complaint.incident_id is not None:
+        return None
+    if complaint.status not in (
+        ComplaintStatus.submitted,
+        ComplaintStatus.under_review,
+    ):
+        return None
+
+    actor_id = _resolve_auto_dispatch_actor_id(db, complaint)
+    incident = Incident(
+        title=complaint.title[:150],
+        description=complaint.description,
+        category=payload.category,
+        priority=payload.priority,
+        department=payload.department,
+        status=IncidentStatus.in_progress,
+        created_by_id=actor_id,
+        approved_by_id=None,
+    )
+    db.add(incident)
+    db.flush()
+
+    old_status = complaint.status
+    complaint.incident_id = incident.id
+    complaint.status = ComplaintStatus.in_incident
+    db.add(
+        StatusHistory(
+            complaint_id=complaint.id,
+            from_status=old_status.value,
+            to_status=ComplaintStatus.in_incident.value,
+            changed_by_id=actor_id,
+            note=AUTO_DISPATCH_NOTE,
+        )
+    )
+    db.add(
+        StatusHistory(
+            incident_id=incident.id,
+            from_status=None,
+            to_status=IncidentStatus.open.value,
+            changed_by_id=actor_id,
+            note=AUTO_DISPATCH_NOTE,
+        )
+    )
+    db.add(
+        StatusHistory(
+            incident_id=incident.id,
+            from_status=IncidentStatus.open.value,
+            to_status=IncidentStatus.in_progress.value,
+            changed_by_id=actor_id,
+            note=AUTO_DISPATCH_NOTE,
+        )
+    )
+
+    dept_label = payload.department.value.replace("_", " ").title()
+    assignee_contact = settings.meta_dispatch_to_phone.strip() or None
+    assignment = Assignment(
+        incident_id=incident.id,
+        assignee_name=f"{dept_label} On-Call Team",
+        assignee_contact=assignee_contact,
+        assigned_to_user_id=None,
+        department=payload.department,
+        notes=AUTO_DISPATCH_NOTE,
+        status=AssignmentStatus.assigned,
+        assigned_by_id=actor_id,
+    )
+    db.add(assignment)
+    db.flush()
+    return incident, assignment
+
+
+def _notify_auto_dispatch(
+    dispatched: tuple[Incident, Assignment] | None, location: str
+) -> None:
+    if dispatched is None:
+        return
+    incident, assignment = dispatched
+    whatsapp_service.notify_assignment_created(
+        incident_title=incident.title,
+        priority=incident.priority.value,
+        department=assignment.department.value,
+        assignee_name=assignment.assignee_name,
+        assignee_contact=assignment.assignee_contact,
+        notes=assignment.notes,
+        location=location,
+    )
+
+
+def run_analysis_best_effort(
+    db: Session, complaint: Complaint
+) -> tuple[Incident, Assignment] | None:
     try:
         payload = ai_service.analyze_complaint(
             complaint.title, complaint.description, complaint.location
@@ -96,8 +211,9 @@ def run_analysis_best_effort(db: Session, complaint: Complaint) -> None:
     except AIServiceError:
         if complaint.analysis is None:
             complaint.ai_status = AIAnalysisStatus.failed
-        return
+        return None
     _store_analysis(db, complaint, payload)
+    return _maybe_auto_dispatch(db, complaint, payload)
 
 
 def create_complaint(db: Session, user: User, payload: ComplaintCreate) -> Complaint:
@@ -122,9 +238,10 @@ def create_complaint(db: Session, user: User, payload: ComplaintCreate) -> Compl
     )
     db.commit()
 
-    run_analysis_best_effort(db, complaint)
+    dispatched = run_analysis_best_effort(db, complaint)
     db.commit()
     db.refresh(complaint)
+    _notify_auto_dispatch(dispatched, complaint.location)
     return complaint
 
 
@@ -236,8 +353,10 @@ def retry_analysis(db: Session, complaint_id: uuid.UUID, user: User) -> Complain
             db.commit()
         raise ai_unavailable()
     _store_analysis(db, complaint, payload)
+    dispatched = _maybe_auto_dispatch(db, complaint, payload)
     db.commit()
     db.refresh(complaint)
+    _notify_auto_dispatch(dispatched, complaint.location)
     return complaint
 
 

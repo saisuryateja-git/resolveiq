@@ -7,8 +7,8 @@ import {
   CheckCircle2,
   FileText,
   MapPin,
-  Paperclip,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { AnimatedPage } from '@/src/components/animations/AnimatedPage';
 import {
   hasCelebratedResolution,
@@ -17,32 +17,31 @@ import {
 } from '@/src/components/animations/SuccessAnimation';
 import { AIAnalysisPanel } from '@/src/components/complaints/AIAnalysisPanel';
 import { ComplaintTimeline } from '@/src/components/complaints/ComplaintTimeline';
+import { DuplicateDetectionPanel } from '@/src/components/complaints/DuplicateDetectionPanel';
 import { DashboardSkeleton } from '@/src/components/feedback/LoadingSkeleton';
 import { PriorityBadge } from '@/src/components/feedback/PriorityBadge';
 import { StatusBadge } from '@/src/components/feedback/StatusBadge';
 import { Button } from '@/src/components/ui/button';
 import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from '@/src/components/ui/dialog';
-import { useComplaintDetail } from '@/src/hooks/usePortalData';
+  useComplaintDetail,
+  useRetryComplaintAnalysis,
+} from '@/src/hooks/usePortalData';
 import { useReducedMotion } from '@/src/hooks/useReducedMotion';
-import { EvidenceAttachment } from '@/src/types';
-import { formatBytes, formatDateTime } from '@/src/utils/formatters';
+import {
+  formatDateTime,
+  getCategoryLabel,
+  getDepartmentLabel,
+} from '@/src/utils/formatters';
 
 export function ComplaintDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const reduced = useReducedMotion();
   const { data: complaint, isLoading, error } = useComplaintDetail(id);
+  const retryAnalysis = useRetryComplaintAnalysis();
 
-  const [previewAttachment, setPreviewAttachment] =
-    useState<EvidenceAttachment | null>(null);
   const [celebrateNow, setCelebrateNow] = useState(false);
 
-  // Trigger resolution animation ONLY once when transitioning to resolved (never replay on reload)
   useEffect(() => {
     if (!complaint) return;
     if (
@@ -53,6 +52,18 @@ export function ComplaintDetailPage() {
       markResolutionCelebrated(complaint.id);
     }
   }, [complaint]);
+
+  const handleRetryAnalysis = async () => {
+    if (!complaint) return;
+    try {
+      await retryAnalysis.mutateAsync(complaint.id);
+      toast.success('AI triage analysis updated');
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : 'Unable to run AI analysis'
+      );
+    }
+  };
 
   if (isLoading) {
     return (
@@ -99,7 +110,6 @@ export function ComplaintDetailPage() {
         </span>
       </div>
 
-      {/* Resolution Completion Banner */}
       {complaint.status === 'resolved' && (
         <motion.div
           initial={reduced ? false : { opacity: 0, y: 10 }}
@@ -119,20 +129,16 @@ export function ComplaintDetailPage() {
                 Incident Resolved
               </h2>
               <p className="mt-1 text-sm text-emerald-900">
-                {complaint.resolutionNotes ||
-                  'Your hostel complaint has been marked as resolved by campus operations.'}
+                Your complaint has been resolved by campus operations.
               </p>
-              {complaint.resolvedAt && (
-                <p className="mt-2 font-mono text-xs tabular-nums text-emerald-700">
-                  Resolved {formatDateTime(complaint.resolvedAt)}
-                </p>
-              )}
+              <p className="mt-2 font-mono text-xs tabular-nums text-emerald-700">
+                Updated {formatDateTime(complaint.updatedAt)}
+              </p>
             </div>
           </div>
         </motion.div>
       )}
 
-      {/* Overview Header Card */}
       <div className="rounded-xl border border-slate-200/90 bg-white p-6">
         <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
           <span className="font-mono font-medium tabular-nums text-slate-700">
@@ -143,7 +149,7 @@ export function ComplaintDetailPage() {
           {complaint.category && (
             <>
               <span aria-hidden="true">·</span>
-              <span>{complaint.category}</span>
+              <span>{getCategoryLabel(complaint.category)}</span>
             </>
           )}
         </div>
@@ -161,9 +167,9 @@ export function ComplaintDetailPage() {
           <div className="flex items-start gap-2.5">
             <MapPin className="mt-0.5 h-4 w-4 text-slate-400 shrink-0" />
             <div>
-              <p className="text-xs text-slate-500">Hostel Location</p>
+              <p className="text-xs text-slate-500">Location</p>
               <p className="text-sm font-medium text-[#101828]">
-                {complaint.hostelBlock} · Room {complaint.roomNumber}
+                {complaint.location}
               </p>
             </div>
           </div>
@@ -173,7 +179,7 @@ export function ComplaintDetailPage() {
             <div>
               <p className="text-xs text-slate-500">Assigned Department</p>
               <p className="text-sm font-medium text-[#101828]">
-                {complaint.assignedDepartment || 'Awaiting assignment'}
+                {getDepartmentLabel(complaint.assignedDepartment)}
               </p>
             </div>
           </div>
@@ -190,10 +196,8 @@ export function ComplaintDetailPage() {
         </div>
       </div>
 
-      {/* Main Detail Split */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
         <div className="lg:col-span-7 space-y-6">
-          {/* Original Description & Evidence */}
           <div className="rounded-xl border border-slate-200/90 bg-white p-6">
             <h2 className="font-display text-base font-semibold text-[#101828]">
               Original Description
@@ -201,88 +205,36 @@ export function ComplaintDetailPage() {
             <p className="mt-3 text-sm leading-relaxed text-slate-700 whitespace-pre-line">
               {complaint.description}
             </p>
-
-            {complaint.evidence.length > 0 && (
-              <div className="mt-6 border-t border-slate-100 pt-5">
-                <h3 className="text-xs font-medium text-slate-500 mb-3">
-                  Evidence Attachments ({complaint.evidence.length})
-                </h3>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  {complaint.evidence.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => setPreviewAttachment(item)}
-                      className="group overflow-hidden rounded-lg border border-slate-200 bg-slate-50 text-left transition-colors hover:border-slate-300 cursor-pointer"
-                    >
-                      {item.mimeType.startsWith('image/') ? (
-                        <div className="aspect-[4/3] w-full overflow-hidden bg-slate-100">
-                          <img
-                            src={item.url}
-                            alt={item.name}
-                            referrerPolicy="no-referrer"
-                            className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
-                          />
-                        </div>
-                      ) : (
-                        <div className="flex aspect-[4/3] items-center justify-center bg-slate-100 text-slate-500">
-                          <Paperclip className="h-6 w-6" />
-                        </div>
-                      )}
-                      <div className="px-3 py-2">
-                        <p className="truncate text-xs font-medium text-[#101828]">
-                          {item.name}
-                        </p>
-                        {item.sizeBytes && (
-                          <p className="font-mono text-[11px] tabular-nums text-slate-500">
-                            {formatBytes(item.sizeBytes)}
-                          </p>
-                        )}
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
           </div>
 
-          {/* AI Analysis Panel */}
-          <AIAnalysisPanel analysis={complaint.aiAnalysis} />
+          <AIAnalysisPanel
+            analysis={complaint.analysis}
+            aiStatus={complaint.aiStatus}
+            isRetryingAnalysis={retryAnalysis.isPending}
+            onRetryAnalysis={handleRetryAnalysis}
+          />
+
+          <DuplicateDetectionPanel
+            complaintId={complaint.id}
+            isAdmin={false}
+            onSelectComplaint={(targetId) =>
+              navigate(`/student/complaints/${targetId}`)
+            }
+          />
         </div>
 
-        {/* Complaint Lifecycle Timeline */}
         <div className="lg:col-span-5 rounded-xl border border-slate-200/90 bg-white p-6">
           <h2 className="font-display text-base font-semibold text-[#101828] mb-5">
-            Incident Lifecycle
+            Complaint Lifecycle
           </h2>
           <ComplaintTimeline
             currentStatus={complaint.status}
-            history={complaint.statusHistory}
+            aiStatus={complaint.aiStatus}
+            createdAt={complaint.createdAt}
+            updatedAt={complaint.updatedAt}
           />
         </div>
       </div>
-
-      {/* Evidence Lightbox Modal */}
-      <Dialog
-        open={Boolean(previewAttachment)}
-        onOpenChange={(open) => !open && setPreviewAttachment(null)}
-      >
-        <DialogContent className="max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>{previewAttachment?.name}</DialogTitle>
-          </DialogHeader>
-          {previewAttachment && previewAttachment.mimeType.startsWith('image/') && (
-            <div className="mt-3 overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
-              <img
-                src={previewAttachment.url}
-                alt={previewAttachment.name}
-                referrerPolicy="no-referrer"
-                className="max-h-[70vh] w-full object-contain"
-              />
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
     </AnimatedPage>
   );
 }

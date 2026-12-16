@@ -20,7 +20,13 @@ import { StatusBadge } from '@/src/components/feedback/StatusBadge';
 import { SuccessAnimation } from '@/src/components/animations/SuccessAnimation';
 import { useReducedMotion } from '@/src/hooks/useReducedMotion';
 import { Complaint } from '@/src/types';
-import { formatDateTime } from '@/src/utils/formatters';
+import {
+  formatDateTime,
+  getAIStatusLabel,
+  getCategoryLabel,
+  getDepartmentLabel,
+  getTriageModeLabel,
+} from '@/src/utils/formatters';
 
 interface ThrowAndCatchSubmitProps {
   draftTitle: string;
@@ -39,7 +45,7 @@ const PROCESSING_STAGES = [
   { id: 'category', label: 'Identifying category', icon: Tag },
   { id: 'priority', label: 'Determining priority', icon: ShieldCheck },
   { id: 'department', label: 'Recommending department', icon: Building2 },
-  { id: 'creating', label: 'Creating incident', icon: CheckCircle2 },
+  { id: 'creating', label: 'Logging triage result', icon: CheckCircle2 },
 ];
 
 export function ThrowAndCatchSubmit({
@@ -56,7 +62,6 @@ export function ThrowAndCatchSubmit({
   const [phase, setPhase] = useState<'throwing' | 'caught' | 'done'>('throwing');
   const [activeStageIdx, setActiveStageIdx] = useState(0);
 
-  // Throw-and-catch transition timing
   useEffect(() => {
     if (reduced) {
       setPhase(confirmedComplaint ? 'done' : 'caught');
@@ -70,7 +75,6 @@ export function ThrowAndCatchSubmit({
     return () => window.clearTimeout(catchTimer);
   }, [reduced, confirmedComplaint]);
 
-  // Step through honest loading indicators while API promise is in-flight
   useEffect(() => {
     if (phase !== 'caught' || confirmedComplaint || errorMessage) return;
     const interval = window.setInterval(() => {
@@ -81,7 +85,6 @@ export function ThrowAndCatchSubmit({
     return () => window.clearInterval(interval);
   }, [phase, confirmedComplaint, errorMessage]);
 
-  // Transition to done once backend confirms AND catch animation has landed
   useEffect(() => {
     if (confirmedComplaint && phase !== 'throwing') {
       setActiveStageIdx(PROCESSING_STAGES.length - 1);
@@ -128,9 +131,7 @@ export function ThrowAndCatchSubmit({
             transition={{ duration: 0.25 }}
             className="rounded-xl border border-slate-200 bg-white p-6 sm:p-8"
           >
-            {/* Throw and Catch Stage */}
             <div className="relative mb-8 flex h-44 items-center justify-between overflow-hidden rounded-xl border border-slate-200/80 bg-slate-50/70 px-6 sm:px-10">
-              {/* Origin Tray */}
               <div className="flex flex-col items-center gap-2 z-10">
                 <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600">
                   <Send className="h-5 w-5" />
@@ -138,7 +139,6 @@ export function ThrowAndCatchSubmit({
                 <span className="text-xs font-medium text-slate-500">Resident Form</span>
               </div>
 
-              {/* Parabolic Flight Arc Path (SVG dotted arc) */}
               <svg
                 className="pointer-events-none absolute inset-0 h-full w-full"
                 viewBox="0 0 400 160"
@@ -154,7 +154,6 @@ export function ThrowAndCatchSubmit({
                 />
               </svg>
 
-              {/* Flying Complaint Ticket Card */}
               {!reduced && phase === 'throwing' && (
                 <motion.div
                   initial={{ x: -135, y: 8, scale: 1, rotate: -4, opacity: 1 }}
@@ -181,7 +180,6 @@ export function ThrowAndCatchSubmit({
                 </motion.div>
               )}
 
-              {/* Catcher Intake Dock with Recoil Bounce */}
               <motion.div
                 animate={
                   phase === 'caught' && !reduced
@@ -217,7 +215,6 @@ export function ThrowAndCatchSubmit({
               </motion.div>
             </div>
 
-            {/* Honest Processing Checklist */}
             <div className="mb-4 flex items-center justify-between">
               <div>
                 <h2 className="font-display text-lg font-semibold text-[#101828]">
@@ -225,8 +222,8 @@ export function ThrowAndCatchSubmit({
                 </h2>
                 <p className="text-sm text-slate-500">
                   {isSubmitting
-                    ? 'Submitting record and awaiting server confirmation...'
-                    : 'Finalizing incident record...'}
+                    ? 'Submitting record and running AI triage...'
+                    : 'Finalizing complaint record...'}
                 </p>
               </div>
               <Loader2 className="h-5 w-5 animate-spin text-blue-600 shrink-0" />
@@ -286,7 +283,6 @@ export function ThrowAndCatchSubmit({
               transition={{ type: 'spring', stiffness: 320, damping: 24 }}
               className="rounded-xl border border-slate-200 bg-white p-6 sm:p-8"
             >
-              {/* Fun Notifying Celebration Banner */}
               <motion.div
                 initial={reduced ? false : { opacity: 0, y: -8 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -307,10 +303,10 @@ export function ThrowAndCatchSubmit({
                   </motion.div>
                   <div>
                     <p className="text-sm font-semibold text-emerald-950">
-                      Request processed and logged
+                      Complaint logged ({getAIStatusLabel(confirmedComplaint.aiStatus)})
                     </p>
                     <p className="text-xs text-emerald-800">
-                      Your complaint has been recorded and routed into the hostel incident queue.
+                      {confirmedComplaint.location}
                     </p>
                   </div>
                 </div>
@@ -329,7 +325,6 @@ export function ThrowAndCatchSubmit({
                 </p>
               </div>
 
-              {/* Confirmed Metadata Grid - Strictly showing backend-confirmed fields */}
               <div className="mt-7 grid grid-cols-1 gap-4 rounded-lg border border-slate-200/80 bg-slate-50/50 p-4 sm:grid-cols-2">
                 <div>
                   <p className="text-xs text-slate-500">Reference ID</p>
@@ -355,25 +350,23 @@ export function ThrowAndCatchSubmit({
                     <PriorityBadge priority={confirmedComplaint.priority} />
                   </div>
                 </div>
-                {confirmedComplaint.assignedDepartment && (
-                  <div className="sm:col-span-2 border-t border-slate-200/80 pt-3">
-                    <p className="text-xs text-slate-500">Assigned Department</p>
-                    <p className="mt-0.5 text-sm font-medium text-[#101828]">
-                      {confirmedComplaint.assignedDepartment}
-                    </p>
-                  </div>
-                )}
-                {!confirmedComplaint.assignedDepartment &&
-                  confirmedComplaint.aiAnalysis?.recommendedDepartment && (
-                    <div className="sm:col-span-2 border-t border-slate-200/80 pt-3">
-                      <p className="text-xs text-slate-500">
-                        Recommended Department (awaiting warden assignment)
-                      </p>
+                {confirmedComplaint.analysis && (
+                  <>
+                    <div>
+                      <p className="text-xs text-slate-500">Category &amp; Department</p>
                       <p className="mt-0.5 text-sm font-medium text-[#101828]">
-                        {confirmedComplaint.aiAnalysis.recommendedDepartment}
+                        {getCategoryLabel(confirmedComplaint.analysis.category)} ·{' '}
+                        {getDepartmentLabel(confirmedComplaint.analysis.department)}
                       </p>
                     </div>
-                  )}
+                    <div>
+                      <p className="text-xs text-slate-500">Autonomy Triage Mode</p>
+                      <p className="mt-0.5 text-sm font-medium text-[#101828]">
+                        {getTriageModeLabel(confirmedComplaint.analysis.triageMode)}
+                      </p>
+                    </div>
+                  </>
+                )}
               </div>
 
               <div className="mt-7 flex flex-col-reverse gap-3 sm:flex-row sm:justify-center">

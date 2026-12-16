@@ -28,38 +28,30 @@ export function StudentDashboardPage() {
   const stats = useMemo(() => {
     const total = complaints.length;
     const pending = complaints.filter(
-      (c) => c.status === 'submitted' || c.status === 'ai_analysed'
+      (c) => c.status === 'submitted' || c.status === 'under_review'
     ).length;
-    const inProgress = complaints.filter(
-      (c) => c.status === 'assigned' || c.status === 'in_progress'
+    const inIncident = complaints.filter(
+      (c) => c.status === 'in_incident'
     ).length;
-    const resolved = complaints.filter((c) => c.status === 'resolved').length;
-    return { total, pending, inProgress, resolved };
+    const resolved = complaints.filter(
+      (c) => c.status === 'resolved' || c.status === 'closed'
+    ).length;
+    return { total, pending, inIncident, resolved };
   }, [complaints]);
 
   const distributionData = useMemo(() => {
     return [
       { name: 'Pending Triage', value: stats.pending, color: '#D97706' },
-      { name: 'Active / In Progress', value: stats.inProgress, color: '#3B82F6' },
-      { name: 'Resolved', value: stats.resolved, color: '#16A34A' },
+      { name: 'In Incident', value: stats.inIncident, color: '#3B82F6' },
+      { name: 'Resolved / Closed', value: stats.resolved, color: '#16A34A' },
     ].filter((d) => d.value > 0);
   }, [stats]);
 
-  const recentNotifications = useMemo(() => {
+  const recentActivity = useMemo(() => {
     return complaints
-      .flatMap((c) =>
-        c.statusHistory.map((h) => ({
-          id: `${c.id}-${h.id}`,
-          complaintId: c.id,
-          referenceCode: c.referenceCode,
-          title: c.title,
-          label: h.label,
-          status: h.status,
-          timestamp: h.timestamp,
-        }))
-      )
+      .slice()
       .sort(
-        (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+        (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
       )
       .slice(0, 5);
   }, [complaints]);
@@ -87,17 +79,17 @@ export function StudentDashboardPage() {
     );
   }
 
+  const firstName = (user?.name || user?.fullName || 'Resident').split(' ')[0];
+
   return (
     <AnimatedPage className="space-y-6">
-      {/* Header Row */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="font-display text-2xl font-semibold tracking-tight text-[#101828]">
-            Welcome back, {user?.fullName?.split(' ')[0]}
+            Welcome back, {firstName}
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            {user?.hostelBlock || 'University Housing'}
-            {user?.roomNumber ? ` · Room ${user.roomNumber}` : ''} · Track maintenance requests and incident updates.
+            Track campus maintenance requests, AI triage results, and incident updates.
           </p>
         </div>
 
@@ -107,7 +99,6 @@ export function StudentDashboardPage() {
         </Button>
       </div>
 
-      {/* KPI Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
           label="Total Complaints"
@@ -118,34 +109,32 @@ export function StudentDashboardPage() {
           onClick={() => navigate('/student/complaints')}
         />
         <StatCard
-          label="Pending Triage"
+          label="Pending Review"
           value={stats.pending}
-          helperText="Awaiting department assignment"
+          helperText="Submitted or under review"
           icon={Clock}
           tone="amber"
           onClick={() => navigate('/student/complaints?status=pending')}
         />
         <StatCard
-          label="In Progress"
-          value={stats.inProgress}
-          helperText="Assigned to campus technicians"
+          label="In Incident"
+          value={stats.inIncident}
+          helperText="Assigned to active incident"
           icon={Wrench}
           tone="blue"
-          onClick={() => navigate('/student/complaints?status=in_progress')}
+          onClick={() => navigate('/student/complaints?status=in_incident')}
         />
         <StatCard
           label="Resolved"
           value={stats.resolved}
-          helperText="Completed and verified"
+          helperText="Completed and closed"
           icon={CheckCircle2}
           tone="green"
           onClick={() => navigate('/student/complaints?status=resolved')}
         />
       </div>
 
-      {/* Main Content Split */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
-        {/* Recent Complaints */}
         <section className="lg:col-span-7 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="font-display text-base font-semibold text-[#101828]">
@@ -167,7 +156,7 @@ export function StudentDashboardPage() {
             <EmptyState
               icon={ClipboardList}
               title="No complaints submitted yet"
-              description="Report any plumbing, electrical, Wi-Fi, furniture, or housekeeping issue in your hostel room or corridor."
+              description="Report any plumbing, electrical, Wi-Fi, safety, or hostel issue. ResolveIQ triages and routes it automatically."
               actionLabel="Submit First Complaint"
               onAction={() => navigate('/student/submit')}
             />
@@ -185,14 +174,13 @@ export function StudentDashboardPage() {
           )}
         </section>
 
-        {/* Status Distribution & Recent Notifications */}
         <aside className="lg:col-span-5 space-y-6">
           <div className="rounded-xl border border-slate-200/90 bg-white p-6">
             <h2 className="font-display text-base font-semibold text-[#101828]">
               Status Distribution
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
-              Breakdown of your reported hostel issues
+              Breakdown of your reported campus issues
             </p>
 
             {distributionData.length === 0 ? (
@@ -255,34 +243,34 @@ export function StudentDashboardPage() {
               <div className="flex items-center gap-2">
                 <Bell className="h-4 w-4 text-slate-500" aria-hidden="true" />
                 <h2 className="font-display text-base font-semibold text-[#101828]">
-                  Recent Notifications
+                  Recent Updates
                 </h2>
               </div>
             </div>
 
-            {recentNotifications.length === 0 ? (
+            {recentActivity.length === 0 ? (
               <p className="py-6 text-center text-xs text-slate-500">
                 Updates will appear here as complaints progress.
               </p>
             ) : (
               <ul className="divide-y divide-slate-100">
-                {recentNotifications.map((n) => (
-                  <li key={n.id}>
+                {recentActivity.map((item) => (
+                  <li key={item.id}>
                     <button
                       type="button"
-                      onClick={() => navigate(`/student/complaints/${n.complaintId}`)}
+                      onClick={() => navigate(`/student/complaints/${item.id}`)}
                       className="flex w-full items-start justify-between gap-3 py-3 text-left transition-colors hover:bg-slate-50/70 rounded-md px-1 cursor-pointer"
                     >
                       <div className="min-w-0 flex-1">
                         <p className="text-xs font-medium text-[#101828] truncate">
-                          {n.label}
+                          {item.title}
                         </p>
                         <p className="mt-0.5 truncate text-[11px] text-slate-500">
-                          {n.referenceCode} · {getStatusLabel(n.status)}
+                          {item.referenceCode} · {getStatusLabel(item.status)}
                         </p>
                       </div>
                       <span className="font-mono text-[11px] tabular-nums text-slate-400 shrink-0">
-                        {formatRelativeTime(n.timestamp)}
+                        {formatRelativeTime(item.updatedAt)}
                       </span>
                     </button>
                   </li>

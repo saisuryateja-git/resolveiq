@@ -7,36 +7,34 @@ import { EmptyState } from '@/src/components/feedback/EmptyState';
 import { DashboardSkeleton } from '@/src/components/feedback/LoadingSkeleton';
 import { Input } from '@/src/components/ui/input';
 import { useComplaints } from '@/src/hooks/usePortalData';
+import {
+  COMPLAINT_STATUS_OPTIONS,
+  getStatusLabel,
+} from '@/src/utils/formatters';
 
 export function AdminComplaintsPage() {
   const navigate = useNavigate();
   const { data: complaints = [], isLoading } = useComplaints();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
-  const [blockFilter, setBlockFilter] = useState('all');
-
-  const blocks = useMemo(() => {
-    const set = new Set<string>();
-    complaints.forEach((c) => set.add(c.hostelBlock));
-    return Array.from(set);
-  }, [complaints]);
+  const [aiFilter, setAiFilter] = useState('all');
 
   const filtered = useMemo(() => {
     return complaints.filter((c) => {
       if (statusFilter !== 'all' && c.status !== statusFilter) return false;
-      if (blockFilter !== 'all' && c.hostelBlock !== blockFilter) return false;
+      if (aiFilter !== 'all' && c.aiStatus !== aiFilter) return false;
       if (search.trim()) {
         const q = search.toLowerCase();
         const match =
           c.title.toLowerCase().includes(q) ||
           c.referenceCode.toLowerCase().includes(q) ||
-          c.studentName.toLowerCase().includes(q) ||
-          c.hostelBlock.toLowerCase().includes(q);
+          c.location.toLowerCase().includes(q) ||
+          c.description.toLowerCase().includes(q);
         if (!match) return false;
       }
       return true;
     });
-  }, [complaints, statusFilter, blockFilter, search]);
+  }, [complaints, statusFilter, aiFilter, search]);
 
   if (isLoading) {
     return (
@@ -50,10 +48,10 @@ export function AdminComplaintsPage() {
     <AnimatedPage className="space-y-6">
       <div>
         <h1 className="font-display text-2xl font-semibold tracking-tight text-[#101828]">
-          All Student Complaints
+          All Submitted Complaints
         </h1>
         <p className="mt-1 text-sm text-slate-500">
-          Review every submitted hostel complaint and inspect its linked operational incident.
+          Inspect every student complaint, run semantic duplicate detection, and escalate or link to operational incidents.
         </p>
       </div>
 
@@ -64,7 +62,7 @@ export function AdminComplaintsPage() {
             aria-hidden="true"
           />
           <Input
-            placeholder="Search reference, student, or issue..."
+            placeholder="Search reference, location, or issue..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="pl-9"
@@ -72,31 +70,29 @@ export function AdminComplaintsPage() {
         </div>
 
         <select
-          aria-label="Filter by status"
+          aria-label="Filter by complaint status"
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
           className="h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm text-[#101828]"
         >
-          <option value="all">All Statuses</option>
-          <option value="submitted">Submitted</option>
-          <option value="ai_analysed">AI Analysed</option>
-          <option value="assigned">Assigned</option>
-          <option value="in_progress">In Progress</option>
-          <option value="resolved">Resolved</option>
+          <option value="all">All Complaint Statuses</option>
+          {COMPLAINT_STATUS_OPTIONS.map((st) => (
+            <option key={st} value={st}>
+              {getStatusLabel(st)}
+            </option>
+          ))}
         </select>
 
         <select
-          aria-label="Filter by hostel block"
-          value={blockFilter}
-          onChange={(e) => setBlockFilter(e.target.value)}
+          aria-label="Filter by AI status"
+          value={aiFilter}
+          onChange={(e) => setAiFilter(e.target.value)}
           className="h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm text-[#101828]"
         >
-          <option value="all">All Hostel Blocks</option>
-          {blocks.map((b) => (
-            <option key={b} value={b}>
-              {b}
-            </option>
-          ))}
+          <option value="all">All AI Triage States</option>
+          <option value="completed">AI Completed</option>
+          <option value="pending">AI Pending</option>
+          <option value="failed">AI Failed</option>
         </select>
       </div>
 
@@ -104,25 +100,18 @@ export function AdminComplaintsPage() {
         <EmptyState
           icon={ClipboardList}
           title="No complaints match these filters"
-          description="Try clearing your search query or selecting all hostel blocks."
+          description="Try clearing your search query or selecting all statuses."
           actionLabel="Reset Filters"
           onAction={() => {
             setSearch('');
             setStatusFilter('all');
-            setBlockFilter('all');
+            setAiFilter('all');
           }}
         />
       ) : (
         <ComplaintTable
           complaints={filtered}
-          onSelect={(complaintId) => {
-            const match = complaints.find((c) => c.id === complaintId);
-            if (match?.incidentId) {
-              navigate(`/admin/incidents/${match.incidentId}`);
-            } else {
-              navigate('/admin/incidents');
-            }
-          }}
+          onSelect={(complaintId) => navigate(`/admin/complaints/${complaintId}`)}
         />
       )}
     </AnimatedPage>

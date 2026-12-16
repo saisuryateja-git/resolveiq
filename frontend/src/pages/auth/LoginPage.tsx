@@ -9,12 +9,11 @@ import { toast } from 'sonner';
 import { Button } from '@/src/components/ui/button';
 import { Input } from '@/src/components/ui/input';
 import { useAuth } from '@/src/contexts/AuthContext';
-import { isRemoteApiConfigured } from '@/src/services/api';
 import { useReducedMotion } from '@/src/hooks/useReducedMotion';
 
 const loginSchema = z.object({
-  email: z.string().email('Enter a valid university email address'),
-  password: z.string().min(6, 'Password must be at least 6 characters'),
+  email: z.string().email('Enter a valid email address'),
+  password: z.string().min(8, 'Password must be at least 8 characters'),
 });
 
 type LoginFormValues = z.infer<typeof loginSchema>;
@@ -52,7 +51,7 @@ export function LoginPage() {
     setServerError(null);
     try {
       const authenticatedUser = await login(values);
-      toast.success(`Welcome back, ${authenticatedUser.fullName}`);
+      toast.success(`Welcome back, ${authenticatedUser.name || authenticatedUser.fullName}`);
       navigate(
         authenticatedUser.role === 'admin'
           ? '/admin/dashboard'
@@ -70,11 +69,11 @@ export function LoginPage() {
   const fillDemo = (role: 'student' | 'admin') => {
     setServerError(null);
     if (role === 'student') {
-      setValue('email', 'aarav.sharma@university.edu', { shouldValidate: true });
-      setValue('password', 'Student@123', { shouldValidate: true });
+      setValue('email', 'student@resolveiq.com', { shouldValidate: true });
+      setValue('password', 'Student@1234', { shouldValidate: true });
     } else {
-      setValue('email', 'arthur.davies@university.edu', { shouldValidate: true });
-      setValue('password', 'Admin@123', { shouldValidate: true });
+      setValue('email', 'admin@resolveiq.com', { shouldValidate: true });
+      setValue('password', 'Admin@1234', { shouldValidate: true });
     }
   };
 
@@ -230,31 +229,29 @@ export function LoginPage() {
               </Button>
             </form>
 
-            {!isRemoteApiConfigured() && (
-              <div className="mt-6 border-t border-slate-200/80 pt-5">
-                <p className="text-xs font-medium text-slate-500 mb-2.5">
-                  Demo workspace accounts (populates form for verification)
-                </p>
-                <div className="grid grid-cols-2 gap-2.5">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => fillDemo('student')}
-                  >
-                    Fill Student Demo
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => fillDemo('admin')}
-                  >
-                    Fill Admin Demo
-                  </Button>
-                </div>
+            <div className="mt-6 border-t border-slate-200/80 pt-5">
+              <p className="text-xs font-medium text-slate-500 mb-2.5">
+                Demo workspace accounts (quick-fill credentials)
+              </p>
+              <div className="grid grid-cols-2 gap-2.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => fillDemo('student')}
+                >
+                  Fill Student Demo
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => fillDemo('admin')}
+                >
+                  Fill Admin Demo
+                </Button>
               </div>
-            )}
+            </div>
 
             <p className="mt-6 text-center text-sm text-slate-500">
               New resident or staff member?{' '}

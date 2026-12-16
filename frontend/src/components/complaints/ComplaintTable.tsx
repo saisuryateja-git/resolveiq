@@ -2,7 +2,12 @@ import { ArrowRight } from 'lucide-react';
 import { PriorityBadge } from '@/src/components/feedback/PriorityBadge';
 import { StatusBadge } from '@/src/components/feedback/StatusBadge';
 import { Complaint } from '@/src/types';
-import { formatShortDate } from '@/src/utils/formatters';
+import {
+  formatShortDate,
+  getAIStatusLabel,
+  getCategoryLabel,
+  getDepartmentLabel,
+} from '@/src/utils/formatters';
 
 interface ComplaintTableProps {
   complaints: Complaint[];
@@ -21,6 +26,7 @@ export function ComplaintTable({ complaints, onSelect }: ComplaintTableProps) {
             <th className="py-3 px-3 whitespace-nowrap">Category</th>
             <th className="py-3 px-3 whitespace-nowrap">Priority</th>
             <th className="py-3 px-3 whitespace-nowrap">Status</th>
+            <th className="py-3 px-3 whitespace-nowrap">AI Triage</th>
             <th className="py-3 px-3 whitespace-nowrap">Department</th>
             <th className="py-3 px-3 text-right whitespace-nowrap">Submitted</th>
             <th className="py-3 pl-3 pr-5 text-right whitespace-nowrap">Action</th>
@@ -43,16 +49,16 @@ export function ComplaintTable({ complaints, onSelect }: ComplaintTableProps) {
               <td className="py-3 pl-5 pr-3 font-mono text-xs font-medium tabular-nums text-slate-700 whitespace-nowrap">
                 {item.referenceCode}
               </td>
-              <td className="py-3 px-3 max-w-[260px]">
+              <td className="py-3 px-3 max-w-[240px]">
                 <p className="truncate font-medium text-[#101828]">
                   {item.title}
                 </p>
               </td>
-              <td className="py-3 px-3 text-xs text-slate-600 whitespace-nowrap">
-                {item.hostelBlock} · {item.roomNumber}
+              <td className="py-3 px-3 text-xs text-slate-600 max-w-[160px] truncate">
+                {item.location}
               </td>
               <td className="py-3 px-3 text-xs text-slate-600 whitespace-nowrap">
-                {item.category || item.manualCategory || 'Pending'}
+                {getCategoryLabel(item.category)}
               </td>
               <td className="py-3 px-3 whitespace-nowrap">
                 <PriorityBadge priority={item.priority} />
@@ -60,8 +66,21 @@ export function ComplaintTable({ complaints, onSelect }: ComplaintTableProps) {
               <td className="py-3 px-3 whitespace-nowrap">
                 <StatusBadge status={item.status} />
               </td>
+              <td className="py-3 px-3 whitespace-nowrap">
+                <span
+                  className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium ${
+                    item.aiStatus === 'completed'
+                      ? 'bg-emerald-50 text-emerald-700'
+                      : item.aiStatus === 'failed'
+                        ? 'bg-red-50 text-red-700'
+                        : 'bg-amber-50 text-amber-700'
+                  }`}
+                >
+                  {getAIStatusLabel(item.aiStatus)}
+                </span>
+              </td>
               <td className="py-3 px-3 text-xs text-slate-600 whitespace-nowrap">
-                {item.assignedDepartment || 'Unassigned'}
+                {getDepartmentLabel(item.assignedDepartment)}
               </td>
               <td className="py-3 px-3 text-right font-mono text-xs tabular-nums text-slate-500 whitespace-nowrap">
                 {formatShortDate(item.createdAt)}

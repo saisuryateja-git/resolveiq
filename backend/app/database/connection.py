@@ -7,11 +7,14 @@ from app.core.config import get_settings
 
 _settings = get_settings()
 
-engine = create_engine(
-    _settings.database_url,
-    pool_pre_ping=True,
-    future=True,
-)
+_engine_kwargs: dict = {
+    "pool_pre_ping": True,
+    "future": True,
+}
+if _settings.database_url.startswith("sqlite"):
+    _engine_kwargs["connect_args"] = {"check_same_thread": False}
+
+engine = create_engine(_settings.database_url, **_engine_kwargs)
 
 SessionLocal = sessionmaker(
     bind=engine, autoflush=False, autocommit=False, expire_on_commit=False

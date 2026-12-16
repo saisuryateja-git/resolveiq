@@ -10,6 +10,7 @@ import { AppLayout } from '@/src/components/layout/AppLayout';
 import { AuthProvider, useAuth } from '@/src/contexts/AuthContext';
 import { AdminAnalyticsPage } from '@/src/pages/admin/AdminAnalyticsPage';
 import { AdminAssignmentsPage } from '@/src/pages/admin/AdminAssignmentsPage';
+import { AdminComplaintDetailPage } from '@/src/pages/admin/AdminComplaintDetailPage';
 import { AdminComplaintsPage } from '@/src/pages/admin/AdminComplaintsPage';
 import { AdminDashboardPage } from '@/src/pages/admin/AdminDashboardPage';
 import { AdminIncidentDetailPage } from '@/src/pages/admin/AdminIncidentDetailPage';
@@ -79,6 +80,10 @@ export default function App() {
             <Route element={<AppLayout requiredRole="admin" />}>
               <Route path="/admin/dashboard" element={<AdminDashboardPage />} />
               <Route path="/admin/complaints" element={<AdminComplaintsPage />} />
+              <Route
+                path="/admin/complaints/:id"
+                element={<AdminComplaintDetailPage />}
+              />
               <Route path="/admin/incidents" element={<AdminIncidentsPage />} />
               <Route
                 path="/admin/incidents/:id"
@@ -92,7 +97,7 @@ export default function App() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
           <Toaster
-            position="top-right"
+            position="bottom-right"
             richColors
             toastOptions={{
               style: {

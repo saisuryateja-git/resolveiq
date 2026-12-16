@@ -12,9 +12,12 @@ function getBreadcrumbs(pathname: string, role?: 'student' | 'admin'): string[] 
   const root = role === 'admin' ? 'Operations' : 'Resident Portal';
   if (pathname.includes('/dashboard')) return [root, 'Dashboard'];
   if (pathname.includes('/submit')) return [root, 'Submit Complaint'];
-  if (pathname.includes('/complaints/')) return [root, 'My Complaints', 'Details'];
-  if (pathname.includes('/complaints'))
+  if (pathname.includes('/complaints/')) {
+    return [root, role === 'admin' ? 'All Complaints' : 'My Complaints', 'Details'];
+  }
+  if (pathname.includes('/complaints')) {
     return [root, role === 'admin' ? 'All Complaints' : 'My Complaints'];
+  }
   if (pathname.includes('/incidents/')) return [root, 'Incidents', 'Incident Detail'];
   if (pathname.includes('/incidents')) return [root, 'Incidents'];
   if (pathname.includes('/assignments')) return [root, 'Assignments'];
@@ -29,6 +32,17 @@ export function TopNavigation({ onOpenMobileMenu }: TopNavigationProps) {
   const location = useLocation();
   const navigate = useNavigate();
   const crumbs = getBreadcrumbs(location.pathname, user?.role);
+
+  const showStudentAction =
+    user?.role === 'student' &&
+    location.pathname !== '/student/submit' &&
+    location.pathname !== '/student/dashboard' &&
+    location.pathname !== '/student/complaints';
+
+  const showAdminAction =
+    user?.role === 'admin' &&
+    location.pathname !== '/admin/incidents' &&
+    location.pathname !== '/admin/dashboard';
 
   return (
     <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-slate-200/90 bg-white/95 backdrop-blur-xs px-4 sm:px-6 lg:px-8">
@@ -67,7 +81,7 @@ export function TopNavigation({ onOpenMobileMenu }: TopNavigationProps) {
       <div className="flex items-center gap-3 shrink-0">
         <NotificationCenter />
 
-        {user?.role === 'student' ? (
+        {showStudentAction && (
           <Button
             variant="primary"
             size="sm"
@@ -77,7 +91,9 @@ export function TopNavigation({ onOpenMobileMenu }: TopNavigationProps) {
             <span className="hidden sm:inline">New Complaint</span>
             <span className="sm:hidden">Report</span>
           </Button>
-        ) : (
+        )}
+
+        {showAdminAction && (
           <Button
             variant="default"
             size="sm"

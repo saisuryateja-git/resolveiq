@@ -6,20 +6,28 @@ import { toast } from 'sonner';
 import { AnimatedPage } from '@/src/components/animations/AnimatedPage';
 import { EmptyState } from '@/src/components/feedback/EmptyState';
 import { DashboardSkeleton } from '@/src/components/feedback/LoadingSkeleton';
-import { PriorityBadge } from '@/src/components/feedback/PriorityBadge';
-import { DEPARTMENTS } from '@/src/components/incidents/AssignmentDialog';
+import { StatusBadge } from '@/src/components/feedback/StatusBadge';
 import { Button } from '@/src/components/ui/button';
 import { Input } from '@/src/components/ui/input';
 import { useAssignments, useUpdateAssignment } from '@/src/hooks/usePortalData';
 import { useReducedMotion } from '@/src/hooks/useReducedMotion';
-import { Assignment } from '@/src/types';
-import { formatShortDate } from '@/src/utils/formatters';
+import { Assignment, AssignmentStatus } from '@/src/types';
+import {
+  ASSIGNMENT_STATUS_OPTIONS,
+  DEPARTMENT_OPTIONS,
+  formatShortDate,
+  getDepartmentLabel,
+  getStatusLabel,
+} from '@/src/utils/formatters';
 
-const ASSIGNMENT_STATUS_LABELS: Record<Assignment['status'], string> = {
-  assigned: 'Assigned',
-  accepted: 'Accepted',
-  in_progress: 'In Progress',
-  completed: 'Completed',
+const ALLOWED_ASSIGNMENT_TRANSITIONS: Record<
+  AssignmentStatus,
+  AssignmentStatus[]
+> = {
+  assigned: ['in_progress', 'completed', 'cancelled'],
+  in_progress: ['completed', 'cancelled'],
+  completed: [],
+  cancelled: [],
 };
 
 export function AdminAssignmentsPage() {
@@ -29,7 +37,7 @@ export function AdminAssignmentsPage() {
   const updateAssignment = useUpdateAssignment();
 
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | Assignment['status']>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | AssignmentStatus>('all');
   const [deptFilter, setDeptFilter] = useState('all');
 
   const filtered = useMemo(() => {
@@ -39,10 +47,10 @@ export function AdminAssignmentsPage() {
       if (search.trim()) {
         const q = search.toLowerCase();
         const match =
-          a.referenceCode.toLowerCase().includes(q) ||
-          a.complaintTitle.toLowerCase().includes(q) ||
-          (a.assigneeName || '').toLowerCase().includes(q) ||
-          a.department.toLowerCase().includes(q);
+          a.incidentReferenceCode.toLowerCase().includes(q) ||
+          a.assigneeName.toLowerCase().includes(q) ||
+          (a.notes || '').toLowerCase().includes(q) ||
+          getDepartmentLabel(a.department).toLowerCase().includes(q);
         if (!match) return false;
       }
       return true;
@@ -51,15 +59,16 @@ export function AdminAssignmentsPage() {
 
   const handleStatusChange = async (
     assignment: Assignment,
-    nextStatus: Assignment['status']
+    nextStatus: AssignmentStatus
   ) => {
+    if (nextStatus === assignment.status) return;
     try {
       await updateAssignment.mutateAsync({
         id: assignment.id,
         payload: { status: nextStatus },
       });
       toast.success(
-        `Assignment ${assignment.referenceCode} updated to ${ASSIGNMENT_STATUS_LABELS[nextStatus]}`
+        `Assignment updated to ${getStatusLabel(nextStatus)}`
       );
     } catch (err) {
       toast.error(
@@ -84,7 +93,7 @@ export function AdminAssignmentsPage() {
             Department Assignments
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            Track active field dispatches across campus maintenance, electrical, IT, and security teams.
+            Track active field dispatches, auto-assigned guardrailed routes, and technician completions.
           </p>
         </div>
         <Button variant="outline" onClick={() => navigate('/admin/incidents')}>
@@ -92,10 +101,20 @@ export function AdminAssignmentsPage() {
         </Button>
       </div>
 
-      {/* Filters */}
       <div className="rounded-xl border border-slate-200/90 bg-white p-4 space-y-3">
         <div className="flex flex-wrap items-center gap-1 rounded-lg bg-slate-100 p-1 w-fit">
-          {(['all', 'assigned', 'in_progress', 'completed'] as const).map((tab) => (
+          <button
+            type="button"
+            onClick={() => setStatusFilter('all')}
+            className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+              statusFilter === 'all'
+                ? 'bg-white text-[#101828] shadow-xs'
+                : 'text-slate-600 hover:text-[#101828]'
+            }`}
+          >
+            All Assignments
+          </button>
+          {ASSIGNMENT_STATUS_OPTIONS.map((tab) => (
             <button
               key={tab}
               type="button"
@@ -106,7 +125,7 @@ export function AdminAssignmentsPage() {
                   : 'text-slate-600 hover:text-[#101828]'
               }`}
             >
-              {tab === 'all' ? 'All Assignments' : ASSIGNMENT_STATUS_LABELS[tab]}
+              {getStatusLabel(tab)}
             </button>
           ))}
         </div>
@@ -118,7 +137,7 @@ export function AdminAssignmentsPage() {
               aria-hidden="true"
             />
             <Input
-              placeholder="Search reference, technician, or complaint..."
+              placeholder="Search reference, technician, or notes..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="pl-9"
@@ -132,16 +151,15 @@ export function AdminAssignmentsPage() {
             className="h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm text-[#101828]"
           >
             <option value="all">All Departments</option>
-            {DEPARTMENTS.map((d) => (
+            {DEPARTMENT_OPTIONS.map((d) => (
               <option key={d} value={d}>
-                {d}
+                {getDepartmentLabel(d)}
               </option>
             ))}
           </select>
         </div>
       </div>
 
-      {/* Assignment Cards */}
       {filtered.length === 0 ? (
         <EmptyState
           icon={FolderKanban}
@@ -153,95 +171,93 @@ export function AdminAssignmentsPage() {
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <AnimatePresence mode="popLayout">
-            {filtered.map((asg, idx) => (
-              <motion.div
-                key={asg.id}
-                layout={!reduced}
-                initial={reduced ? false : { opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={reduced ? undefined : { opacity: 0, scale: 0.98 }}
-                transition={{ duration: 0.2, delay: Math.min(idx * 0.03, 0.2) }}
-                className="rounded-xl border border-slate-200/90 bg-white p-5 flex flex-col justify-between gap-4"
-              >
-                <div>
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                        <span className="font-mono font-medium tabular-nums text-slate-700">
-                          {asg.referenceCode}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span>
-                          {asg.hostelBlock} · Room {asg.roomNumber}
-                        </span>
+            {filtered.map((asg, idx) => {
+              const nextAllowed = ALLOWED_ASSIGNMENT_TRANSITIONS[asg.status] || [];
+              return (
+                <motion.div
+                  key={asg.id}
+                  layout={!reduced}
+                  initial={reduced ? false : { opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={reduced ? undefined : { opacity: 0, scale: 0.98 }}
+                  transition={{ duration: 0.2, delay: Math.min(idx * 0.03, 0.2) }}
+                  className="rounded-xl border border-slate-200/90 bg-white p-5 flex flex-col justify-between gap-4"
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                          <span className="font-mono font-medium tabular-nums text-slate-700">
+                            Incident {asg.incidentReferenceCode}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span>{formatShortDate(asg.createdAt)}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/admin/incidents/${asg.incidentId}`)}
+                          className="mt-1.5 text-left font-display text-base font-semibold text-[#101828] hover:text-blue-600 line-clamp-1 cursor-pointer"
+                        >
+                          {asg.assigneeName}
+                        </button>
+                        {asg.notes && (
+                          <p className="mt-1 text-xs text-slate-600 line-clamp-2">
+                            {asg.notes}
+                          </p>
+                        )}
                       </div>
+
                       <button
                         type="button"
+                        aria-label={`Open ${asg.incidentReferenceCode}`}
                         onClick={() => navigate(`/admin/incidents/${asg.incidentId}`)}
-                        className="mt-1.5 text-left font-display text-base font-semibold text-[#101828] hover:text-blue-600 line-clamp-1 cursor-pointer"
+                        className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-blue-600 shrink-0 cursor-pointer"
                       >
-                        {asg.complaintTitle}
+                        <ArrowUpRight className="h-4 w-4" />
                       </button>
                     </div>
 
-                    <button
-                      type="button"
-                      aria-label={`Open ${asg.referenceCode}`}
-                      onClick={() => navigate(`/admin/incidents/${asg.incidentId}`)}
-                      className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-blue-600 shrink-0 cursor-pointer"
-                    >
-                      <ArrowUpRight className="h-4 w-4" />
-                    </button>
-                  </div>
-
-                  <div className="mt-3 flex flex-wrap items-center gap-2">
-                    <PriorityBadge priority={asg.priority} />
-                    <span
-                      className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium ${
-                        asg.status === 'completed'
-                          ? 'bg-emerald-50 text-emerald-700'
-                          : asg.status === 'in_progress'
-                            ? 'bg-blue-50 text-blue-700'
-                            : 'bg-slate-100 text-slate-700'
-                      }`}
-                    >
-                      {ASSIGNMENT_STATUS_LABELS[asg.status]}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="border-t border-slate-100 pt-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
-                  <div className="space-y-1 text-slate-600">
-                    <div className="flex items-center gap-1.5 font-medium text-[#101828]">
-                      <Building2 className="h-3.5 w-3.5 text-slate-400" />
-                      <span>{asg.department}</span>
-                    </div>
-                    <div className="flex items-center gap-1.5 text-slate-500">
-                      <User className="h-3.5 w-3.5 text-slate-400" />
-                      <span>
-                        {asg.assigneeName || 'Team dispatch'} · Assigned{' '}
-                        {formatShortDate(asg.assignedAt)}
-                      </span>
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                      <StatusBadge status={asg.status} />
                     </div>
                   </div>
 
-                  <select
-                    aria-label={`Update assignment status for ${asg.referenceCode}`}
-                    value={asg.status}
-                    disabled={updateAssignment.isPending}
-                    onChange={(e) =>
-                      handleStatusChange(asg, e.target.value as Assignment['status'])
-                    }
-                    className="h-8 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-[#101828] focus:border-blue-500 focus:outline-none"
-                  >
-                    <option value="assigned">Assigned</option>
-                    <option value="accepted">Accepted</option>
-                    <option value="in_progress">In Progress</option>
-                    <option value="completed">Completed</option>
-                  </select>
-                </div>
-              </motion.div>
-            ))}
+                  <div className="border-t border-slate-100 pt-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <div className="space-y-1 text-slate-600">
+                      <div className="flex items-center gap-1.5 font-medium text-[#101828]">
+                        <Building2 className="h-3.5 w-3.5 text-slate-400" />
+                        <span>{getDepartmentLabel(asg.department)}</span>
+                      </div>
+                      {asg.assigneeContact && (
+                        <div className="flex items-center gap-1.5 text-slate-500">
+                          <User className="h-3.5 w-3.5 text-slate-400" />
+                          <span>{asg.assigneeContact}</span>
+                        </div>
+                      )}
+                    </div>
+
+                    <select
+                      aria-label={`Update assignment status for ${asg.assigneeName}`}
+                      value={asg.status}
+                      disabled={
+                        updateAssignment.isPending || nextAllowed.length === 0
+                      }
+                      onChange={(e) =>
+                        handleStatusChange(asg, e.target.value as AssignmentStatus)
+                      }
+                      className="h-8 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-[#101828] focus:border-blue-500 focus:outline-none disabled:opacity-60"
+                    >
+                      <option value={asg.status}>{getStatusLabel(asg.status)}</option>
+                      {nextAllowed.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {getStatusLabel(opt)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </motion.div>
+              );
+            })}
           </AnimatePresence>
         </div>
       )}

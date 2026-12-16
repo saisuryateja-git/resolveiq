@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Bell, CheckCircle2, Clock, Wrench } from 'lucide-react';
+import { Bell, CheckCircle2, Clock, FolderKanban } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/src/contexts/AuthContext';
@@ -18,7 +18,10 @@ export function NotificationCenter() {
     .slice(0, 5);
 
   const unreadCount = recentUpdates.filter(
-    (c) => c.status === 'resolved' || c.status === 'in_progress' || c.status === 'ai_analysed'
+    (c) =>
+      c.status === 'resolved' ||
+      c.status === 'in_incident' ||
+      c.status === 'under_review'
   ).length;
 
   return (
@@ -72,8 +75,8 @@ export function NotificationCenter() {
                     const Icon =
                       item.status === 'resolved'
                         ? CheckCircle2
-                        : item.status === 'in_progress'
-                          ? Wrench
+                        : item.status === 'in_incident'
+                          ? FolderKanban
                           : Clock;
                     return (
                       <button
@@ -81,8 +84,8 @@ export function NotificationCenter() {
                         type="button"
                         onClick={() => {
                           setOpen(false);
-                          if (user?.role === 'admin' && item.incidentId) {
-                            navigate(`/admin/incidents/${item.incidentId}`);
+                          if (user?.role === 'admin') {
+                            navigate(`/admin/complaints/${item.id}`);
                           } else {
                             navigate(`/student/complaints/${item.id}`);
                           }

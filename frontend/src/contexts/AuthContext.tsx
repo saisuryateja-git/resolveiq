@@ -46,7 +46,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const login = useCallback(
     async (payload: LoginPayload): Promise<User> => {
       const response = await authService.login(payload);
-      localStorage.setItem(AUTH_TOKEN_KEY, response.token);
+      localStorage.setItem(AUTH_TOKEN_KEY, response.accessToken);
       setUser(response.user);
       queryClient.clear();
       return response.user;
@@ -57,7 +57,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const register = useCallback(
     async (payload: RegisterPayload): Promise<User> => {
       const response = await authService.register(payload);
-      localStorage.setItem(AUTH_TOKEN_KEY, response.token);
+      localStorage.setItem(AUTH_TOKEN_KEY, response.accessToken);
       setUser(response.user);
       queryClient.clear();
       return response.user;

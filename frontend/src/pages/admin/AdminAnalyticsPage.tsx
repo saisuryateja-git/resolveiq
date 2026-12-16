@@ -20,6 +20,7 @@ import {
   useDepartmentAnalytics,
   useTrendsAnalytics,
 } from '@/src/hooks/usePortalData';
+import { getDepartmentLabel } from '@/src/utils/formatters';
 
 const PRIORITY_COLORS: Record<string, string> = {
   critical: '#DC2626',
@@ -31,7 +32,7 @@ const PRIORITY_COLORS: Record<string, string> = {
 export function AdminAnalyticsPage() {
   const { data: overview, isLoading: loadingOverview } = useAnalyticsOverview();
   const { data: departments = [], isLoading: loadingDepts } = useDepartmentAnalytics();
-  const { data: trends = [], isLoading: loadingTrends } = useTrendsAnalytics();
+  const { data: trends = [], isLoading: loadingTrends } = useTrendsAnalytics(14);
 
   if (loadingOverview || loadingDepts || loadingTrends) {
     return (
@@ -41,13 +42,13 @@ export function AdminAnalyticsPage() {
     );
   }
 
-  const categoryData = overview?.categoryDistribution || [];
+  const departmentBreakdownData = overview?.categoryDistribution || [];
   const priorityData = (overview?.priorityDistribution || []).filter((p) => p.count > 0);
   const deptChartData = departments.map((d) => ({
-    name: d.department.replace(' Department', '').replace(' Services', ''),
-    Assigned: d.assignedCount,
-    InProgress: d.inProgressCount,
-    Resolved: d.resolvedCount,
+    name: getDepartmentLabel(d.department),
+    Open: d.openIncidents,
+    Resolved: d.resolvedIncidents,
+    Assignments: d.assignments,
   }));
 
   return (
@@ -57,24 +58,23 @@ export function AdminAnalyticsPage() {
           Operational Analytics
         </h1>
         <p className="mt-1 text-sm text-slate-500">
-          Metrics computed directly from recorded hostel complaints, department assignments, and verified resolution timestamps.
+          Live metrics computed directly from PostgreSQL/SQLite complaints, incidents, and assignments.
         </p>
       </div>
 
-      {/* Category & Priority Charts */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <div className="lg:col-span-7 rounded-xl border border-slate-200/90 bg-white p-6">
           <h2 className="font-display text-base font-semibold text-[#101828]">
-            Complaints by Category
+            Triaged Complaints by Department
           </h2>
           <p className="text-xs text-slate-500 mb-4">
-            Distribution across hostel problem domains
+            Distribution across campus operational teams
           </p>
 
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
-                data={categoryData}
+                data={departmentBreakdownData}
                 margin={{ top: 8, right: 12, left: -16, bottom: 0 }}
               >
                 <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
@@ -108,7 +108,7 @@ export function AdminAnalyticsPage() {
             Priority Breakdown
           </h2>
           <p className="text-xs text-slate-500 mb-4">
-            Incident severity across all active and historical cases
+            Severity distribution across triaged complaints
           </p>
 
           <div className="h-52 w-full">
@@ -162,13 +162,12 @@ export function AdminAnalyticsPage() {
         </div>
       </div>
 
-      {/* Volume & Resolution Trends */}
       <div className="rounded-xl border border-slate-200/90 bg-white p-6">
         <h2 className="font-display text-base font-semibold text-[#101828]">
           Submission &amp; Resolution Volume
         </h2>
         <p className="text-xs text-slate-500 mb-4">
-          Daily intake vs. completed resolutions and critical alerts
+          Daily complaints, created incidents, and resolved incidents (last 14 days)
         </p>
 
         <div className="h-72 w-full">
@@ -197,39 +196,37 @@ export function AdminAnalyticsPage() {
               <Legend wrapperStyle={{ fontSize: '12px' }} />
               <Line
                 type="monotone"
-                dataKey="submitted"
-                name="Submitted"
+                dataKey="complaints"
+                name="Complaints"
                 stroke="#3B82F6"
                 strokeWidth={2}
               />
               <Line
                 type="monotone"
-                dataKey="resolved"
-                name="Resolved"
-                stroke="#16A34A"
+                dataKey="incidents"
+                name="Incidents"
+                stroke="#D97706"
                 strokeWidth={2}
               />
               <Line
                 type="monotone"
-                dataKey="critical"
-                name="Critical"
-                stroke="#DC2626"
+                dataKey="resolvedIncidents"
+                name="Resolved"
+                stroke="#16A34A"
                 strokeWidth={2}
-                strokeDasharray="4 4"
               />
             </LineChart>
           </ResponsiveContainer>
         </div>
       </div>
 
-      {/* Department Workload & Performance Table */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <div className="lg:col-span-6 rounded-xl border border-slate-200/90 bg-white p-6">
           <h2 className="font-display text-base font-semibold text-[#101828]">
-            Complaints by Department
+            Incidents by Department
           </h2>
           <p className="text-xs text-slate-500 mb-4">
-            Assigned, active, and completed workload distribution
+            Open vs. resolved workload distribution
           </p>
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
@@ -258,8 +255,7 @@ export function AdminAnalyticsPage() {
                   }}
                 />
                 <Legend wrapperStyle={{ fontSize: '12px' }} />
-                <Bar dataKey="Assigned" stackId="a" fill="#94A3B8" />
-                <Bar dataKey="InProgress" name="In Progress" stackId="a" fill="#3B82F6" />
+                <Bar dataKey="Open" stackId="a" fill="#3B82F6" />
                 <Bar dataKey="Resolved" stackId="a" fill="#16A34A" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
@@ -272,7 +268,7 @@ export function AdminAnalyticsPage() {
               Department Performance Summary
             </h2>
             <p className="text-xs text-slate-500">
-              Turnaround computed from verified resolution timestamps
+              Live database totals across complaints, incidents, and assignments
             </p>
           </div>
 
@@ -281,30 +277,40 @@ export function AdminAnalyticsPage() {
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
                   <th className="py-2.5 pl-6 pr-3">Department</th>
-                  <th className="py-2.5 px-3 text-right">Active</th>
+                  <th className="py-2.5 px-3 text-right">Complaints</th>
+                  <th className="py-2.5 px-3 text-right">Open</th>
                   <th className="py-2.5 px-3 text-right">Resolved</th>
-                  <th className="py-2.5 pl-3 pr-6 text-right">Avg Time</th>
+                  <th className="py-2.5 pl-3 pr-6 text-right">Assignments</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {departments.map((d) => (
-                  <tr key={d.department} className="hover:bg-slate-50/70">
-                    <td className="py-3 pl-6 pr-3 font-medium text-[#101828]">
-                      {d.department}
-                    </td>
-                    <td className="py-3 px-3 text-right font-mono text-xs tabular-nums text-slate-700">
-                      {d.assignedCount + d.inProgressCount}
-                    </td>
-                    <td className="py-3 px-3 text-right font-mono text-xs tabular-nums text-emerald-700 font-semibold">
-                      {d.resolvedCount}
-                    </td>
-                    <td className="py-3 pl-3 pr-6 text-right font-mono text-xs tabular-nums text-slate-500">
-                      {d.avgResolutionHours !== undefined
-                        ? `${d.avgResolutionHours} hrs`
-                        : '—'}
+                {departments.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-8 text-center text-xs text-slate-500">
+                      No department metrics recorded yet.
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  departments.map((d) => (
+                    <tr key={d.department} className="hover:bg-slate-50/70">
+                      <td className="py-3 pl-6 pr-3 font-medium text-[#101828]">
+                        {getDepartmentLabel(d.department)}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono text-xs tabular-nums text-slate-700">
+                        {d.complaints}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono text-xs tabular-nums text-blue-700">
+                        {d.openIncidents}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono text-xs tabular-nums text-emerald-700 font-semibold">
+                        {d.resolvedIncidents}
+                      </td>
+                      <td className="py-3 pl-3 pr-6 text-right font-mono text-xs tabular-nums text-slate-500">
+                        {d.assignments}
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>

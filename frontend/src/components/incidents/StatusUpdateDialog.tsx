@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -10,6 +10,7 @@ import {
 import { Button } from '@/src/components/ui/button';
 import { Textarea } from '@/src/components/ui/textarea';
 import { IncidentStatus } from '@/src/types';
+import { getStatusLabel } from '@/src/utils/formatters';
 
 interface StatusUpdateDialogProps {
   open: boolean;
@@ -21,16 +22,15 @@ interface StatusUpdateDialogProps {
   onConfirm: (data: {
     status: IncidentStatus;
     note?: string;
-    resolutionNotes?: string;
   }) => Promise<void>;
 }
 
-const STATUS_OPTIONS: Array<{ value: IncidentStatus; label: string }> = [
-  { value: 'assigned', label: 'Department Assigned' },
-  { value: 'in_progress', label: 'In Progress' },
-  { value: 'resolved', label: 'Resolved' },
-  { value: 'rejected', label: 'Closed / Rejected' },
-];
+const ALLOWED_TRANSITIONS: Record<IncidentStatus, IncidentStatus[]> = {
+  open: ['in_progress', 'resolved', 'closed'],
+  in_progress: ['resolved', 'open', 'closed'],
+  resolved: ['closed', 'in_progress'],
+  closed: [],
+};
 
 export function StatusUpdateDialog({
   open,
@@ -41,29 +41,45 @@ export function StatusUpdateDialog({
   isLoading = false,
   onConfirm,
 }: StatusUpdateDialogProps) {
-  const [status, setStatus] = useState<IncidentStatus>(targetStatus || currentStatus);
-  const [notes, setNotes] = useState('');
+  const allowedOptions = useMemo(
+    () => ALLOWED_TRANSITIONS[currentStatus] || [],
+    [currentStatus]
+  );
+
+  const [status, setStatus] = useState<IncidentStatus>(
+    targetStatus && allowedOptions.includes(targetStatus)
+      ? targetStatus
+      : allowedOptions[0] || currentStatus
+  );
+  const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (open) {
-      setStatus(targetStatus || (currentStatus === 'assigned' ? 'in_progress' : 'resolved'));
-      setNotes('');
+      const nextDefault =
+        targetStatus && allowedOptions.includes(targetStatus)
+          ? targetStatus
+          : allowedOptions[0] || currentStatus;
+      setStatus(nextDefault);
+      setNote('');
       setError(null);
     }
-  }, [open, currentStatus, targetStatus]);
+  }, [open, currentStatus, targetStatus, allowedOptions]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (status === 'resolved' && notes.trim().length < 5) {
+    if (allowedOptions.length === 0) {
+      setError('Closed incidents cannot transition to another status.');
+      return;
+    }
+    if (status === 'resolved' && note.trim().length < 5) {
       setError('Please enter brief resolution notes describing how the issue was fixed.');
       return;
     }
     setError(null);
     await onConfirm({
       status,
-      note: status !== 'resolved' ? notes.trim() || undefined : undefined,
-      resolutionNotes: status === 'resolved' ? notes.trim() : undefined,
+      note: note.trim() || undefined,
     });
   };
 
@@ -89,12 +105,13 @@ export function StatusUpdateDialog({
             <select
               id="incident-status-select"
               value={status}
+              disabled={allowedOptions.length === 0}
               onChange={(e) => setStatus(e.target.value as IncidentStatus)}
               className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-[#101828] focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
             >
-              {STATUS_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
+              {allowedOptions.map((opt) => (
+                <option key={opt} value={opt}>
+                  {getStatusLabel(opt)}
                 </option>
               ))}
             </select>
@@ -107,17 +124,17 @@ export function StatusUpdateDialog({
             >
               {status === 'resolved'
                 ? 'Resolution Notes (required)'
-                : 'Progress / Activity Note'}
+                : 'Progress / Activity Note (optional)'}
             </label>
             <Textarea
               id="status-notes"
               placeholder={
                 status === 'resolved'
                   ? 'Describe the repair completed and verification performed...'
-                  : 'Provide a concise update for the student and operations log...'
+                  : 'Provide a concise update for the operations log...'
               }
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
             />
             {error && <p className="mt-1.5 text-xs text-red-600">{error}</p>}
           </div>
@@ -134,6 +151,7 @@ export function StatusUpdateDialog({
             <Button
               type="submit"
               variant={status === 'resolved' ? 'default' : 'primary'}
+              disabled={allowedOptions.length === 0}
               isLoading={isLoading}
             >
               {status === 'resolved' ? 'Mark Resolved' : 'Save Status Update'}

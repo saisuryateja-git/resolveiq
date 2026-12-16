@@ -21,6 +21,8 @@ class AIAnalysisPayload(BaseModel):
     recommended_actions: list[str] = Field(default_factory=list)
     confidence: float = Field(ge=0.0, le=1.0)
     reasoning: str = ""
+    triage_mode: str | None = None
+    auto_dispatch_eligible: bool = False
 
     @field_validator("recommended_actions")
     @classmethod

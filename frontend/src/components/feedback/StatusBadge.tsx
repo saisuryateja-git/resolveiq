@@ -2,30 +2,42 @@ import {
   AlertCircle,
   CheckCircle2,
   Clock,
-  Cpu,
+  Eye,
+  FolderKanban,
+  Lock,
   UserCheck,
   XCircle,
 } from 'lucide-react';
-import { IncidentStatus } from '@/src/types';
+import { AssignmentStatus, ComplaintStatus, IncidentStatus } from '@/src/types';
 import { getStatusLabel } from '@/src/utils/formatters';
 import { cn } from '@/src/utils/cn';
 
+type AnyWorkflowStatus = ComplaintStatus | IncidentStatus | AssignmentStatus;
+
 interface StatusBadgeProps {
-  status: IncidentStatus;
+  status: AnyWorkflowStatus;
   className?: string;
 }
 
 export function StatusBadge({ status, className }: StatusBadgeProps) {
   const config: Record<
-    IncidentStatus,
+    AnyWorkflowStatus,
     { icon: typeof Clock; colorClass: string }
   > = {
     submitted: {
       icon: Clock,
       colorClass: 'text-slate-700 bg-slate-100',
     },
-    ai_analysed: {
-      icon: Cpu,
+    under_review: {
+      icon: Eye,
+      colorClass: 'text-amber-700 bg-amber-50',
+    },
+    in_incident: {
+      icon: FolderKanban,
+      colorClass: 'text-blue-700 bg-blue-50',
+    },
+    open: {
+      icon: AlertCircle,
       colorClass: 'text-amber-700 bg-amber-50',
     },
     assigned: {
@@ -40,9 +52,21 @@ export function StatusBadge({ status, className }: StatusBadgeProps) {
       icon: CheckCircle2,
       colorClass: 'text-emerald-700 bg-emerald-50',
     },
+    completed: {
+      icon: CheckCircle2,
+      colorClass: 'text-emerald-700 bg-emerald-50',
+    },
     rejected: {
       icon: XCircle,
       colorClass: 'text-red-700 bg-red-50',
+    },
+    cancelled: {
+      icon: XCircle,
+      colorClass: 'text-red-700 bg-red-50',
+    },
+    closed: {
+      icon: Lock,
+      colorClass: 'text-slate-700 bg-slate-200/80',
     },
   };
 

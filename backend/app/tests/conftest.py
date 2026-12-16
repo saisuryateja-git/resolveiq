@@ -4,6 +4,10 @@ import os
 os.environ.setdefault("DATABASE_URL", "sqlite://")
 os.environ.setdefault("JWT_SECRET", "test-secret-key-for-tests")
 os.environ.setdefault("AI_ENGINE_URL", "http://ai.test")
+os.environ.setdefault("AUTO_DISPATCH_ENABLED", "false")
+os.environ.setdefault("META_ACCESS_TOKEN", "")
+os.environ.setdefault("META_PHONE_NUMBER_ID", "")
+os.environ.setdefault("META_DISPATCH_TO_PHONE", "")
 
 import httpx  # noqa: E402
 import pytest  # noqa: E402

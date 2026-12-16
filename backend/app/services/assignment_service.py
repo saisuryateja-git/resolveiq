@@ -12,6 +12,7 @@ from app.core.errors import (
 )
 from app.database.models import Assignment, Complaint, Incident, StatusHistory, User, utcnow
 from app.schemas.assignment import AssignmentCreate, AssignmentUpdate
+from app.services import whatsapp_service
 
 
 def _validate_assignee_user(db: Session, user_id: uuid.UUID | None) -> None:
@@ -67,6 +68,14 @@ def create_assignment(
 
     db.commit()
     db.refresh(assignment)
+    whatsapp_service.notify_assignment_created(
+        incident_title=incident.title,
+        priority=incident.priority.value,
+        department=assignment.department.value,
+        assignee_name=assignment.assignee_name,
+        assignee_contact=assignment.assignee_contact,
+        notes=assignment.notes,
+    )
     return assignment
 
 

@@ -10,13 +10,14 @@ import { DashboardSkeleton } from '@/src/components/feedback/LoadingSkeleton';
 import { Button } from '@/src/components/ui/button';
 import { Input } from '@/src/components/ui/input';
 import { useComplaints } from '@/src/hooks/usePortalData';
+import { CATEGORY_OPTIONS, getCategoryLabel } from '@/src/utils/formatters';
 
 const STATUS_TABS = [
   { key: 'all', label: 'All' },
-  { key: 'pending', label: 'Pending Triage' },
-  { key: 'assigned', label: 'Assigned' },
-  { key: 'in_progress', label: 'In Progress' },
+  { key: 'pending', label: 'Pending Review' },
+  { key: 'in_incident', label: 'In Incident' },
   { key: 'resolved', label: 'Resolved' },
+  { key: 'closed', label: 'Closed' },
 ];
 
 export function MyComplaintsPage() {
@@ -33,19 +34,11 @@ export function MyComplaintsPage() {
   const [sortOrder, setSortOrder] = useState<'newest' | 'oldest'>('newest');
   const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
 
-  const categories = useMemo(() => {
-    const set = new Set<string>();
-    complaints.forEach((c) => {
-      if (c.category) set.add(c.category);
-    });
-    return Array.from(set);
-  }, [complaints]);
-
   const filtered = useMemo(() => {
     return complaints
       .filter((c) => {
         if (statusFilter === 'pending') {
-          if (c.status !== 'submitted' && c.status !== 'ai_analysed') return false;
+          if (c.status !== 'submitted' && c.status !== 'under_review') return false;
         } else if (statusFilter !== 'all' && c.status !== statusFilter) {
           return false;
         }
@@ -64,7 +57,7 @@ export function MyComplaintsPage() {
             c.title.toLowerCase().includes(q) ||
             c.referenceCode.toLowerCase().includes(q) ||
             c.description.toLowerCase().includes(q) ||
-            c.hostelBlock.toLowerCase().includes(q);
+            c.location.toLowerCase().includes(q);
           if (!match) return false;
         }
         return true;
@@ -102,7 +95,7 @@ export function MyComplaintsPage() {
             My Complaints
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            Track status transitions, assigned maintenance departments, and resolution updates.
+            Track status transitions, AI triage decisions, and incident resolution updates.
           </p>
         </div>
         <Button variant="primary" onClick={() => navigate('/student/submit')}>
@@ -111,10 +104,8 @@ export function MyComplaintsPage() {
         </Button>
       </div>
 
-      {/* Filter Toolbar */}
       <div className="rounded-xl border border-slate-200/90 bg-white p-4 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          {/* Segmented Status Controls */}
           <div className="flex flex-wrap items-center gap-1 rounded-lg bg-slate-100 p-1">
             {STATUS_TABS.map((tab) => (
               <button
@@ -167,7 +158,7 @@ export function MyComplaintsPage() {
               aria-hidden="true"
             />
             <Input
-              placeholder="Search title or reference..."
+              placeholder="Search title, location, reference..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="pl-9"
@@ -181,9 +172,9 @@ export function MyComplaintsPage() {
             className="h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm text-[#101828] focus:border-blue-500 focus:outline-none"
           >
             <option value="all">All Categories</option>
-            {categories.map((cat) => (
+            {CATEGORY_OPTIONS.map((cat) => (
               <option key={cat} value={cat}>
-                {cat}
+                {getCategoryLabel(cat)}
               </option>
             ))}
           </select>
@@ -213,14 +204,13 @@ export function MyComplaintsPage() {
         </div>
       </div>
 
-      {/* Results */}
       {filtered.length === 0 ? (
         <EmptyState
           icon={ClipboardList}
           title="No matching complaints"
           description={
             complaints.length === 0
-              ? 'You have not submitted any hostel complaints yet.'
+              ? 'You have not submitted any campus complaints yet.'
               : 'Try adjusting your search or filter selections.'
           }
           actionLabel={

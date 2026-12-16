@@ -7,7 +7,7 @@ import { EmptyState } from '@/src/components/feedback/EmptyState';
 import { DashboardSkeleton } from '@/src/components/feedback/LoadingSkeleton';
 import { PriorityBadge } from '@/src/components/feedback/PriorityBadge';
 import { StatusBadge } from '@/src/components/feedback/StatusBadge';
-import { AssignmentDialog, DEPARTMENTS } from '@/src/components/incidents/AssignmentDialog';
+import { AssignmentDialog } from '@/src/components/incidents/AssignmentDialog';
 import { StatusUpdateDialog } from '@/src/components/incidents/StatusUpdateDialog';
 import { Button } from '@/src/components/ui/button';
 import { Input } from '@/src/components/ui/input';
@@ -17,7 +17,13 @@ import {
   useUpdateIncidentStatus,
 } from '@/src/hooks/usePortalData';
 import { Incident } from '@/src/types';
-import { formatShortDate } from '@/src/utils/formatters';
+import {
+  DEPARTMENT_OPTIONS,
+  INCIDENT_STATUS_OPTIONS,
+  formatShortDate,
+  getDepartmentLabel,
+  getStatusLabel,
+} from '@/src/utils/formatters';
 
 export function AdminIncidentsPage() {
   const navigate = useNavigate();
@@ -32,7 +38,6 @@ export function AdminIncidentsPage() {
     searchParams.get('priority') || 'all'
   );
   const [deptFilter, setDeptFilter] = useState('all');
-  const [assignmentFilter, setAssignmentFilter] = useState<'all' | 'unassigned' | 'assigned'>('all');
 
   const [assignTarget, setAssignTarget] = useState<Incident | null>(null);
   const [statusTarget, setStatusTarget] = useState<Incident | null>(null);
@@ -41,22 +46,24 @@ export function AdminIncidentsPage() {
     return incidents.filter((inc) => {
       if (statusFilter !== 'all' && inc.status !== statusFilter) return false;
       if (priorityFilter !== 'all' && inc.priority !== priorityFilter) return false;
-      if (deptFilter !== 'all' && inc.assignedDepartment !== deptFilter) return false;
-      if (assignmentFilter === 'unassigned' && inc.assignedDepartment) return false;
-      if (assignmentFilter === 'assigned' && !inc.assignedDepartment) return false;
+      if (deptFilter !== 'all' && inc.department !== deptFilter) return false;
 
       if (search.trim()) {
         const q = search.toLowerCase();
         const match =
           inc.referenceCode.toLowerCase().includes(q) ||
-          inc.complaint.title.toLowerCase().includes(q) ||
-          inc.complaint.hostelBlock.toLowerCase().includes(q) ||
-          inc.complaint.studentName.toLowerCase().includes(q);
+          inc.title.toLowerCase().includes(q) ||
+          inc.description.toLowerCase().includes(q) ||
+          inc.complaints.some(
+            (c) =>
+              c.title.toLowerCase().includes(q) ||
+              c.location.toLowerCase().includes(q)
+          );
         if (!match) return false;
       }
       return true;
     });
-  }, [incidents, statusFilter, priorityFilter, deptFilter, assignmentFilter, search]);
+  }, [incidents, statusFilter, priorityFilter, deptFilter, search]);
 
   if (isLoading) {
     return (
@@ -73,26 +80,36 @@ export function AdminIncidentsPage() {
           Incident Management
         </h1>
         <p className="mt-1 text-sm text-slate-500">
-          Review AI recommendations, dispatch campus maintenance teams, and track resolution status.
+          Review auto-dispatched and escalated incidents, assign field teams, and update workflow status.
         </p>
       </div>
 
-      {/* Filters */}
       <div className="rounded-xl border border-slate-200/90 bg-white p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1">
-            {(['all', 'unassigned', 'assigned'] as const).map((tab) => (
+          <div className="flex flex-wrap items-center gap-1 rounded-lg bg-slate-100 p-1">
+            <button
+              type="button"
+              onClick={() => setStatusFilter('all')}
+              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                statusFilter === 'all'
+                  ? 'bg-white text-[#101828] shadow-xs'
+                  : 'text-slate-600 hover:text-[#101828]'
+              }`}
+            >
+              All Incidents
+            </button>
+            {INCIDENT_STATUS_OPTIONS.map((st) => (
               <button
-                key={tab}
+                key={st}
                 type="button"
-                onClick={() => setAssignmentFilter(tab)}
-                className={`rounded-md px-3 py-1.5 text-xs font-medium capitalize transition-colors cursor-pointer ${
-                  assignmentFilter === tab
+                onClick={() => setStatusFilter(st)}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                  statusFilter === st
                     ? 'bg-white text-[#101828] shadow-xs'
                     : 'text-slate-600 hover:text-[#101828]'
                 }`}
               >
-                {tab === 'all' ? 'All Incidents' : tab}
+                {getStatusLabel(st)}
               </button>
             ))}
           </div>
@@ -102,33 +119,19 @@ export function AdminIncidentsPage() {
           </span>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div className="relative">
             <Search
               className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
               aria-hidden="true"
             />
             <Input
-              placeholder="Search reference, issue, block..."
+              placeholder="Search reference, title, location..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="pl-9"
             />
           </div>
-
-          <select
-            aria-label="Filter by status"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm text-[#101828]"
-          >
-            <option value="all">All Statuses</option>
-            <option value="submitted">Submitted</option>
-            <option value="ai_analysed">AI Analysed</option>
-            <option value="assigned">Assigned</option>
-            <option value="in_progress">In Progress</option>
-            <option value="resolved">Resolved</option>
-          </select>
 
           <select
             aria-label="Filter by priority"
@@ -150,28 +153,26 @@ export function AdminIncidentsPage() {
             className="h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm text-[#101828]"
           >
             <option value="all">All Departments</option>
-            {DEPARTMENTS.map((dept) => (
+            {DEPARTMENT_OPTIONS.map((dept) => (
               <option key={dept} value={dept}>
-                {dept}
+                {getDepartmentLabel(dept)}
               </option>
             ))}
           </select>
         </div>
       </div>
 
-      {/* Incidents Table */}
       {filtered.length === 0 ? (
         <EmptyState
           icon={ShieldAlert}
           title="No incidents found"
-          description="Adjust your filters to view active or resolved hostel incidents."
+          description="Adjust your filters or escalate a complaint from All Complaints."
           actionLabel="Clear Filters"
           onAction={() => {
             setSearch('');
             setStatusFilter('all');
             setPriorityFilter('all');
             setDeptFilter('all');
-            setAssignmentFilter('all');
           }}
         />
       ) : (
@@ -184,7 +185,7 @@ export function AdminIncidentsPage() {
                 <th className="py-3 px-3 whitespace-nowrap">Priority</th>
                 <th className="py-3 px-3 whitespace-nowrap">Status</th>
                 <th className="py-3 px-3 whitespace-nowrap">Department</th>
-                <th className="py-3 px-3 whitespace-nowrap">Submitted</th>
+                <th className="py-3 px-3 whitespace-nowrap">Created</th>
                 <th className="py-3 pl-3 pr-5 text-right whitespace-nowrap">Actions</th>
               </tr>
             </thead>
@@ -203,11 +204,12 @@ export function AdminIncidentsPage() {
                       onClick={() => navigate(`/admin/incidents/${inc.id}`)}
                       className="text-left font-medium text-[#101828] hover:text-blue-600 truncate block w-full cursor-pointer"
                     >
-                      {inc.complaint.title}
+                      {inc.title}
                     </button>
                     <p className="text-xs text-slate-500 truncate">
-                      {inc.complaint.hostelBlock} · Room {inc.complaint.roomNumber} ·{' '}
-                      {inc.complaint.studentName}
+                      {inc.complaints.length} linked complaint
+                      {inc.complaints.length === 1 ? '' : 's'}
+                      {inc.complaints[0]?.location ? ` · ${inc.complaints[0].location}` : ''}
                     </p>
                   </td>
                   <td className="py-3 px-3 whitespace-nowrap">
@@ -216,14 +218,8 @@ export function AdminIncidentsPage() {
                   <td className="py-3 px-3 whitespace-nowrap">
                     <StatusBadge status={inc.status} />
                   </td>
-                  <td className="py-3 px-3 text-xs whitespace-nowrap">
-                    {inc.assignedDepartment ? (
-                      <span className="text-slate-700 font-medium">
-                        {inc.assignedDepartment}
-                      </span>
-                    ) : (
-                      <span className="text-amber-700 font-medium">Unassigned</span>
-                    )}
+                  <td className="py-3 px-3 text-xs whitespace-nowrap text-slate-700 font-medium">
+                    {getDepartmentLabel(inc.department)}
                   </td>
                   <td className="py-3 px-3 font-mono text-xs tabular-nums text-slate-500 whitespace-nowrap">
                     {formatShortDate(inc.createdAt)}
@@ -233,6 +229,7 @@ export function AdminIncidentsPage() {
                       <Button
                         variant="outline"
                         size="sm"
+                        disabled={inc.status === 'closed'}
                         onClick={() => setAssignTarget(inc)}
                       >
                         <UserPlus className="h-3.5 w-3.5" />
@@ -241,6 +238,7 @@ export function AdminIncidentsPage() {
                       <Button
                         variant="outline"
                         size="sm"
+                        disabled={inc.status === 'closed'}
                         onClick={() => setStatusTarget(inc)}
                       >
                         <Wrench className="h-3.5 w-3.5" />
@@ -267,11 +265,7 @@ export function AdminIncidentsPage() {
           open={Boolean(assignTarget)}
           onOpenChange={(open) => !open && setAssignTarget(null)}
           referenceCode={assignTarget.referenceCode}
-          defaultDepartment={
-            assignTarget.assignedDepartment ||
-            assignTarget.aiAnalysis?.recommendedDepartment
-          }
-          defaultAssignee={assignTarget.assigneeName}
+          defaultDepartment={assignTarget.department}
           isLoading={createAssignment.isPending}
           onConfirm={async (data) => {
             try {
@@ -280,7 +274,7 @@ export function AdminIncidentsPage() {
                 ...data,
               });
               toast.success(
-                `${assignTarget.referenceCode} assigned to ${data.department}`
+                `${assignTarget.referenceCode} assigned to ${getDepartmentLabel(data.department)}`
               );
               setAssignTarget(null);
             } catch (err) {

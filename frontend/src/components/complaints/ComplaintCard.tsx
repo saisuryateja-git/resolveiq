@@ -1,10 +1,14 @@
 import { motion } from 'framer-motion';
-import { ArrowUpRight, Paperclip } from 'lucide-react';
+import { ArrowUpRight, AlertTriangle, Clock } from 'lucide-react';
 import { PriorityBadge } from '@/src/components/feedback/PriorityBadge';
 import { StatusBadge } from '@/src/components/feedback/StatusBadge';
 import { useReducedMotion } from '@/src/hooks/useReducedMotion';
 import { Complaint } from '@/src/types';
-import { formatRelativeTime } from '@/src/utils/formatters';
+import {
+  formatRelativeTime,
+  getCategoryLabel,
+  getDepartmentLabel,
+} from '@/src/utils/formatters';
 
 interface ComplaintCardProps {
   complaint: Complaint;
@@ -32,9 +36,8 @@ export function ComplaintCard({
       <button
         type="button"
         onClick={() => onSelect(complaint.id)}
-        className="w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg"
+        className="w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg cursor-pointer"
       >
-        {/* Lead with title and quiet metadata line (Zero-pill discipline) */}
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
@@ -42,13 +45,11 @@ export function ComplaintCard({
                 {complaint.referenceCode}
               </span>
               <span aria-hidden="true">·</span>
-              <span>{complaint.hostelBlock}</span>
-              <span aria-hidden="true">·</span>
-              <span>Room {complaint.roomNumber}</span>
+              <span>{complaint.location}</span>
               {complaint.category && (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span>{complaint.category}</span>
+                  <span>{getCategoryLabel(complaint.category)}</span>
                 </>
               )}
             </div>
@@ -72,18 +73,24 @@ export function ComplaintCard({
           <div className="flex flex-wrap items-center gap-2">
             <StatusBadge status={complaint.status} />
             <PriorityBadge priority={complaint.priority} />
+            {complaint.aiStatus === 'failed' && (
+              <span className="inline-flex items-center gap-1 rounded-md bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700">
+                <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+                AI Failed
+              </span>
+            )}
+            {complaint.aiStatus === 'pending' && (
+              <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700">
+                <Clock className="h-3 w-3" aria-hidden="true" />
+                AI Pending
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-3 text-xs text-slate-500">
-            {complaint.evidence.length > 0 && (
-              <span className="inline-flex items-center gap-1 tabular-nums">
-                <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
-                {complaint.evidence.length}
-              </span>
-            )}
             {complaint.assignedDepartment && (
               <span className="truncate max-w-[180px] text-slate-600">
-                {complaint.assignedDepartment}
+                {getDepartmentLabel(complaint.assignedDepartment)}
               </span>
             )}
             <span className="font-mono tabular-nums">

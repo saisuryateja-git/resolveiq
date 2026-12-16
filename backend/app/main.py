@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 import logging
 
 from fastapi import FastAPI, Request
@@ -9,6 +10,8 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.api.routes import analytics, assignments, auth, complaints, duplicates, incidents
 from app.core.config import get_settings
 from app.core.errors import AppError
+from app.database.connection import engine
+from app.database.models import Base
 
 logging.basicConfig(
     level=logging.INFO,
@@ -40,10 +43,18 @@ STATUS_MESSAGES = {
 
 def create_app() -> FastAPI:
     settings = get_settings()
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        if settings.database_url.startswith("sqlite"):
+            Base.metadata.create_all(bind=engine)
+        yield
+
     app = FastAPI(
         title="ResolveIQ API",
         version="1.0.0",
         description="AI-powered complaint and incident management backend.",
+        lifespan=lifespan,
     )
 
     app.add_middleware(

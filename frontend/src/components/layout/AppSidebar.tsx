@@ -47,10 +47,18 @@ export function AppSidebar({ mobileOpen, onCloseMobile }: AppSidebarProps) {
   const { user, logout } = useAuth();
   const location = useLocation();
   const items = user?.role === 'admin' ? ADMIN_NAV : STUDENT_NAV;
+  const displayName = user?.name || user?.fullName || user?.email || 'User';
+
+  const initials = displayName
+    .split(' ')
+    .filter(Boolean)
+    .map((n) => n[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
 
   const sidebarContent = (
     <div className="flex h-full flex-col bg-white border-r border-slate-200/90">
-      {/* Brand Header */}
       <div className="flex h-16 items-center justify-between px-5 border-b border-slate-200/80">
         <NavLink
           to={user?.role === 'admin' ? '/admin/dashboard' : '/student/dashboard'}
@@ -74,14 +82,12 @@ export function AppSidebar({ mobileOpen, onCloseMobile }: AppSidebarProps) {
         </button>
       </div>
 
-      {/* Role Section Label */}
       <div className="px-5 pt-5 pb-2">
         <p className="text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
           {user?.role === 'admin' ? 'Operations Console' : 'Resident Portal'}
         </p>
       </div>
 
-      {/* Navigation Links */}
       <nav className="flex-1 space-y-1 px-3 overflow-y-auto" aria-label="Primary navigation">
         {items.map((item) => {
           const Icon = item.icon;
@@ -124,34 +130,17 @@ export function AppSidebar({ mobileOpen, onCloseMobile }: AppSidebarProps) {
         })}
       </nav>
 
-      {/* Account Footer */}
       <div className="border-t border-slate-200/80 p-4">
         <div className="flex items-center gap-3">
-          {user?.avatarUrl ? (
-            <img
-              src={user.avatarUrl}
-              alt={user.fullName}
-              referrerPolicy="no-referrer"
-              className="h-9 w-9 rounded-full object-cover border border-slate-200 shrink-0"
-            />
-          ) : (
-            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#101828] text-xs font-semibold text-white shrink-0">
-              {user?.fullName
-                ?.split(' ')
-                .map((n) => n[0])
-                .join('')
-                .slice(0, 2)
-                .toUpperCase()}
-            </div>
-          )}
+          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#101828] text-xs font-semibold text-white shrink-0">
+            {initials || 'RI'}
+          </div>
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-medium text-[#101828]">
-              {user?.fullName}
+              {displayName}
             </p>
             <p className="truncate text-xs text-slate-500">
-              {user?.role === 'admin'
-                ? 'Hostel Administrator'
-                : `${user?.hostelBlock || 'Hostel'} · ${user?.roomNumber || 'Resident'}`}
+              {user?.role === 'admin' ? 'Campus Administrator' : 'Student Resident'}
             </p>
           </div>
         </div>
@@ -170,12 +159,10 @@ export function AppSidebar({ mobileOpen, onCloseMobile }: AppSidebarProps) {
 
   return (
     <>
-      {/* Desktop Sidebar */}
       <aside className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:block lg:w-64">
         {sidebarContent}
       </aside>
 
-      {/* Mobile Drawer */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden">
           <div

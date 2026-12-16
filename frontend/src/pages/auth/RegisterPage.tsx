@@ -11,43 +11,20 @@ import { Input } from '@/src/components/ui/input';
 import { useAuth } from '@/src/contexts/AuthContext';
 import { useReducedMotion } from '@/src/hooks/useReducedMotion';
 
-const registerSchema = z
-  .object({
-    fullName: z.string().min(2, 'Enter your full name'),
-    email: z.string().email('Enter a valid university email address'),
-    password: z.string().min(6, 'Password must be at least 6 characters'),
-    role: z.enum(['student', 'admin']),
-    hostelBlock: z.string().optional(),
-    roomNumber: z.string().optional(),
-  })
-  .superRefine((data, ctx) => {
-    if (data.role === 'student') {
-      if (!data.hostelBlock?.trim()) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: 'Select your hostel block',
-          path: ['hostelBlock'],
-        });
-      }
-      if (!data.roomNumber?.trim()) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: 'Enter your room number',
-          path: ['roomNumber'],
-        });
-      }
-    }
-  });
+const registerSchema = z.object({
+  fullName: z
+    .string()
+    .trim()
+    .min(1, 'Enter your full name')
+    .max(120, 'Name must be 120 characters or fewer'),
+  email: z.string().email('Enter a valid email address'),
+  password: z
+    .string()
+    .min(8, 'Password must be at least 8 characters')
+    .max(72, 'Password must be 72 characters or fewer'),
+});
 
 type RegisterFormValues = z.infer<typeof registerSchema>;
-
-const HOSTEL_BLOCKS = [
-  'Hostel Block A',
-  'Hostel Block B',
-  'Hostel Block C',
-  'Hostel Block D',
-  'Graduate Residence East',
-];
 
 export function RegisterPage() {
   const { register: registerAccount, isAuthenticated, user } = useAuth();
@@ -59,8 +36,6 @@ export function RegisterPage() {
   const {
     register,
     handleSubmit,
-    watch,
-    setValue,
     formState: { errors, isSubmitting },
   } = useForm<RegisterFormValues>({
     resolver: zodResolver(registerSchema),
@@ -68,13 +43,8 @@ export function RegisterPage() {
       fullName: '',
       email: '',
       password: '',
-      role: 'student',
-      hostelBlock: 'Hostel Block B',
-      roomNumber: '',
     },
   });
-
-  const selectedRole = watch('role');
 
   if (isAuthenticated && user) {
     return (
@@ -116,10 +86,10 @@ export function RegisterPage() {
 
         <div className="max-w-md space-y-5">
           <h1 className="font-display text-3xl font-semibold leading-tight tracking-tight text-white">
-            Create your university housing account.
+            Create your campus resident account.
           </h1>
           <p className="text-sm leading-relaxed text-slate-300">
-            Register as a hostel resident to submit and track maintenance requests, or sign up as an administrator to manage campus incidents and departmental assignments.
+            Register as a student resident to submit and track hostel or campus complaints with automated AI triage and transparent incident updates.
           </p>
         </div>
 
@@ -146,10 +116,10 @@ export function RegisterPage() {
 
           <div className="rounded-xl border border-slate-200/90 bg-white p-6 sm:p-8">
             <h2 className="font-display text-2xl font-semibold tracking-tight text-[#101828]">
-              Create account
+              Create student account
             </h2>
             <p className="mt-1.5 text-sm text-slate-500">
-              Select your role and enter your university details.
+              Self-registration creates a student resident account. Administrator accounts are provisioned by campus operations.
             </p>
 
             {serverError && (
@@ -162,37 +132,6 @@ export function RegisterPage() {
             )}
 
             <form onSubmit={handleSubmit(onSubmit)} className="mt-6 space-y-4" noValidate>
-              {/* Role Segmented Switch */}
-              <div>
-                <span className="block text-xs font-medium text-slate-700 mb-1.5">
-                  Account Role
-                </span>
-                <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1">
-                  <button
-                    type="button"
-                    onClick={() => setValue('role', 'student')}
-                    className={`rounded-md py-2 text-xs font-medium transition-colors cursor-pointer ${
-                      selectedRole === 'student'
-                        ? 'bg-white text-[#101828] shadow-xs'
-                        : 'text-slate-600 hover:text-[#101828]'
-                    }`}
-                  >
-                    Student Resident
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setValue('role', 'admin')}
-                    className={`rounded-md py-2 text-xs font-medium transition-colors cursor-pointer ${
-                      selectedRole === 'admin'
-                        ? 'bg-white text-[#101828] shadow-xs'
-                        : 'text-slate-600 hover:text-[#101828]'
-                    }`}
-                  >
-                    Hostel Administrator
-                  </button>
-                </div>
-              </div>
-
               <div>
                 <label
                   htmlFor="reg-fullname"
@@ -207,7 +146,7 @@ export function RegisterPage() {
                   />
                   <Input
                     id="reg-fullname"
-                    placeholder="e.g., Rohan Deshmukh"
+                    placeholder="e.g., Asha Rao"
                     className="pl-9"
                     {...register('fullName')}
                   />
@@ -234,7 +173,7 @@ export function RegisterPage() {
                   <Input
                     id="reg-email"
                     type="email"
-                    placeholder="name@university.edu"
+                    placeholder="student@resolveiq.com"
                     className="pl-9"
                     {...register('email')}
                   />
@@ -243,53 +182,6 @@ export function RegisterPage() {
                   <p className="mt-1 text-xs text-red-600">{errors.email.message}</p>
                 )}
               </div>
-
-              {selectedRole === 'student' && (
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div>
-                    <label
-                      htmlFor="reg-block"
-                      className="block text-xs font-medium text-slate-700 mb-1.5"
-                    >
-                      Hostel Block
-                    </label>
-                    <select
-                      id="reg-block"
-                      {...register('hostelBlock')}
-                      className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-[#101828] focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                    >
-                      {HOSTEL_BLOCKS.map((b) => (
-                        <option key={b} value={b}>
-                          {b}
-                        </option>
-                      ))}
-                    </select>
-                    {errors.hostelBlock && (
-                      <p className="mt-1 text-xs text-red-600">
-                        {errors.hostelBlock.message}
-                      </p>
-                    )}
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="reg-room"
-                      className="block text-xs font-medium text-slate-700 mb-1.5"
-                    >
-                      Room Number
-                    </label>
-                    <Input
-                      id="reg-room"
-                      placeholder="e.g., 204"
-                      {...register('roomNumber')}
-                    />
-                    {errors.roomNumber && (
-                      <p className="mt-1 text-xs text-red-600">
-                        {errors.roomNumber.message}
-                      </p>
-                    )}
-                  </div>
-                </div>
-              )}
 
               <div>
                 <label
@@ -306,7 +198,7 @@ export function RegisterPage() {
                   <Input
                     id="reg-password"
                     type={showPassword ? 'text' : 'password'}
-                    placeholder="Minimum 6 characters"
+                    placeholder="Minimum 8 characters"
                     className="pl-9 pr-10"
                     {...register('password')}
                   />

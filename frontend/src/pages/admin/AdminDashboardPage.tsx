@@ -35,7 +35,11 @@ import {
   useIncidents,
   useTrendsAnalytics,
 } from '@/src/hooks/usePortalData';
-import { formatRelativeTime } from '@/src/utils/formatters';
+import {
+  formatRelativeTime,
+  getDepartmentLabel,
+  getStatusLabel,
+} from '@/src/utils/formatters';
 
 const PRIORITY_COLORS: Record<string, string> = {
   critical: '#DC2626',
@@ -48,7 +52,7 @@ export function AdminDashboardPage() {
   const navigate = useNavigate();
   const { data: overview, isLoading: loadingOverview } = useAnalyticsOverview();
   const { data: departments = [], isLoading: loadingDepts } = useDepartmentAnalytics();
-  const { data: trends = [], isLoading: loadingTrends } = useTrendsAnalytics();
+  const { data: trends = [], isLoading: loadingTrends } = useTrendsAnalytics(14);
   const { data: incidents = [], isLoading: loadingIncidents } = useIncidents();
 
   if (loadingOverview || loadingDepts || loadingTrends || loadingIncidents) {
@@ -60,41 +64,31 @@ export function AdminDashboardPage() {
   }
 
   const urgentQueue = incidents
-    .filter((i) => i.status !== 'resolved' && i.status !== 'rejected')
+    .filter((i) => i.status === 'open' || i.status === 'in_progress')
     .slice(0, 5);
 
   const recentActivity = incidents
-    .flatMap((inc) =>
-      inc.statusHistory.map((h) => ({
-        id: `${inc.id}-${h.id}`,
-        incidentId: inc.id,
-        referenceCode: inc.referenceCode,
-        label: h.label,
-        actor: h.actorName,
-        timestamp: h.timestamp,
-      }))
-    )
-    .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+    .slice()
+    .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
     .slice(0, 6);
 
   const departmentChartData = departments.map((d) => ({
-    name: d.department.replace(' Department', '').replace(' Services', ''),
-    Active: d.assignedCount + d.inProgressCount,
-    Resolved: d.resolvedCount,
+    name: getDepartmentLabel(d.department),
+    Active: d.openIncidents,
+    Resolved: d.resolvedIncidents,
   }));
 
   const priorityData = (overview?.priorityDistribution || []).filter((p) => p.count > 0);
 
   return (
     <AnimatedPage className="space-y-6">
-      {/* Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="font-display text-2xl font-semibold tracking-tight text-[#101828]">
-            Hostel Operations Overview
+            Operations Overview
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            Monitor incoming student complaints, AI triage recommendations, and department resolution progress.
+            Monitor incoming campus complaints, AI triage autonomy, and department resolution progress.
           </p>
         </div>
 
@@ -108,7 +102,6 @@ export function AdminDashboardPage() {
         </div>
       </div>
 
-      {/* KPI Grid */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <StatCard
           label="Total Complaints"
@@ -125,7 +118,7 @@ export function AdminDashboardPage() {
           onClick={() => navigate('/admin/incidents')}
         />
         <StatCard
-          label="Critical Incidents"
+          label="Critical Complaints"
           value={overview?.criticalIncidents ?? 0}
           icon={Flame}
           tone="red"
@@ -140,12 +133,19 @@ export function AdminDashboardPage() {
         <StatCard
           label="Avg Resolution Time"
           value={
+            overview?.averageResolutionHours !== null &&
             overview?.averageResolutionHours !== undefined
               ? Math.round(overview.averageResolutionHours)
               : 0
           }
-          suffix={overview?.averageResolutionHours !== undefined ? 'h' : '—'}
+          suffix={
+            overview?.averageResolutionHours !== null &&
+            overview?.averageResolutionHours !== undefined
+              ? 'h'
+              : '—'
+          }
           helperText={
+            overview?.averageResolutionHours !== null &&
             overview?.averageResolutionHours !== undefined
               ? `${overview.averageResolutionHours} hrs mean turnaround`
               : 'No resolved incidents yet'
@@ -155,7 +155,6 @@ export function AdminDashboardPage() {
         />
       </div>
 
-      {/* Charts Row 1: Trends + Priority Distribution */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <div className="lg:col-span-8 rounded-xl border border-slate-200/90 bg-white p-6">
           <div className="mb-4 flex items-center justify-between">
@@ -164,7 +163,7 @@ export function AdminDashboardPage() {
                 Complaint &amp; Resolution Trend
               </h2>
               <p className="text-xs text-slate-500">
-                Daily submissions vs. resolved incidents (last 10 days)
+                Daily complaint intake vs. resolved incidents (last 14 days)
               </p>
             </div>
           </div>
@@ -195,8 +194,8 @@ export function AdminDashboardPage() {
                 <Legend wrapperStyle={{ fontSize: '12px' }} />
                 <Line
                   type="monotone"
-                  dataKey="submitted"
-                  name="Submitted"
+                  dataKey="complaints"
+                  name="Complaints"
                   stroke="#3B82F6"
                   strokeWidth={2}
                   dot={{ r: 3 }}
@@ -204,7 +203,7 @@ export function AdminDashboardPage() {
                 />
                 <Line
                   type="monotone"
-                  dataKey="resolved"
+                  dataKey="resolvedIncidents"
                   name="Resolved"
                   stroke="#16A34A"
                   strokeWidth={2}
@@ -220,11 +219,11 @@ export function AdminDashboardPage() {
           <h2 className="font-display text-base font-semibold text-[#101828]">
             Priority Distribution
           </h2>
-          <p className="text-xs text-slate-500">All recorded incidents by severity</p>
+          <p className="text-xs text-slate-500">Triaged complaints by severity</p>
 
           {priorityData.length === 0 ? (
             <div className="flex h-56 items-center justify-center text-xs text-slate-500">
-              No incident data available.
+              No triaged complaints yet.
             </div>
           ) : (
             <div className="mt-4">
@@ -282,89 +281,100 @@ export function AdminDashboardPage() {
         </div>
       </div>
 
-      {/* Department Workload & Active Queue */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <div className="lg:col-span-6 rounded-xl border border-slate-200/90 bg-white p-6">
           <h2 className="font-display text-base font-semibold text-[#101828]">
             Department Workload
           </h2>
           <p className="text-xs text-slate-500 mb-4">
-            Active vs. resolved incidents per campus team
+            Open vs. resolved incidents per campus team
           </p>
 
-          <div className="h-64 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                data={departmentChartData}
-                margin={{ top: 8, right: 8, left: -16, bottom: 0 }}
-              >
-                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                <XAxis
-                  dataKey="name"
-                  tick={{ fontSize: 10, fill: '#64748B' }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <YAxis
-                  allowDecimals={false}
-                  tick={{ fontSize: 11, fill: '#64748B' }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <Tooltip
-                  contentStyle={{
-                    borderRadius: '8px',
-                    border: '1px solid #E2E8F0',
-                    fontSize: '12px',
-                  }}
-                />
-                <Legend wrapperStyle={{ fontSize: '12px' }} />
-                <Bar dataKey="Active" fill="#3B82F6" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="Resolved" fill="#16A34A" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+          {departmentChartData.length === 0 ? (
+            <div className="flex h-64 items-center justify-center text-xs text-slate-500">
+              No department activity recorded yet.
+            </div>
+          ) : (
+            <div className="h-64 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={departmentChartData}
+                  margin={{ top: 8, right: 8, left: -16, bottom: 0 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                  <XAxis
+                    dataKey="name"
+                    tick={{ fontSize: 10, fill: '#64748B' }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    allowDecimals={false}
+                    tick={{ fontSize: 11, fill: '#64748B' }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip
+                    contentStyle={{
+                      borderRadius: '8px',
+                      border: '1px solid #E2E8F0',
+                      fontSize: '12px',
+                    }}
+                  />
+                  <Legend wrapperStyle={{ fontSize: '12px' }} />
+                  <Bar dataKey="Active" fill="#3B82F6" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="Resolved" fill="#16A34A" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
         </div>
 
         <div className="lg:col-span-6 rounded-xl border border-slate-200/90 bg-white p-6">
           <div className="flex items-center justify-between mb-4">
             <div>
               <h2 className="font-display text-base font-semibold text-[#101828]">
-                Recent Operational Activity
+                Recent Incident Activity
               </h2>
               <p className="text-xs text-slate-500">
-                Latest triage, assignment, and status events
+                Latest created and updated incidents
               </p>
             </div>
           </div>
 
-          <ul className="divide-y divide-slate-100">
-            {recentActivity.map((act) => (
-              <li key={act.id}>
-                <button
-                  type="button"
-                  onClick={() => navigate(`/admin/incidents/${act.incidentId}`)}
-                  className="flex w-full items-center justify-between gap-3 py-3 text-left hover:bg-slate-50/70 rounded-md px-1 cursor-pointer"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium text-[#101828]">
-                      {act.label}
-                    </p>
-                    <p className="mt-0.5 truncate text-xs text-slate-500">
-                      {act.referenceCode} · {act.actor}
-                    </p>
-                  </div>
-                  <span className="font-mono text-xs tabular-nums text-slate-400 shrink-0">
-                    {formatRelativeTime(act.timestamp)}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
+          {recentActivity.length === 0 ? (
+            <div className="flex h-52 items-center justify-center text-xs text-slate-500">
+              No incidents recorded yet.
+            </div>
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {recentActivity.map((inc) => (
+                <li key={inc.id}>
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/admin/incidents/${inc.id}`)}
+                    className="flex w-full items-center justify-between gap-3 py-3 text-left hover:bg-slate-50/70 rounded-md px-1 cursor-pointer"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium text-[#101828]">
+                        {inc.title}
+                      </p>
+                      <p className="mt-0.5 truncate text-xs text-slate-500">
+                        {inc.referenceCode} · {getDepartmentLabel(inc.department)} ·{' '}
+                        {getStatusLabel(inc.status)}
+                      </p>
+                    </div>
+                    <span className="font-mono text-xs tabular-nums text-slate-400 shrink-0">
+                      {formatRelativeTime(inc.updatedAt)}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       </div>
 
-      {/* Priority Open Incidents Queue */}
       <div className="rounded-xl border border-slate-200/90 bg-white overflow-hidden">
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200/80">
           <div className="flex items-center gap-2">
@@ -388,40 +398,48 @@ export function AdminDashboardPage() {
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
                 <th className="py-2.5 pl-6 pr-3">Reference</th>
-                <th className="py-2.5 px-3">Issue</th>
-                <th className="py-2.5 px-3">Location</th>
+                <th className="py-2.5 px-3">Incident</th>
+                <th className="py-2.5 px-3">Linked</th>
                 <th className="py-2.5 px-3">Priority</th>
                 <th className="py-2.5 px-3">Status</th>
                 <th className="py-2.5 pl-3 pr-6 text-right">Department</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {urgentQueue.map((inc) => (
-                <tr
-                  key={inc.id}
-                  onClick={() => navigate(`/admin/incidents/${inc.id}`)}
-                  className="cursor-pointer hover:bg-slate-50/80 transition-colors"
-                >
-                  <td className="py-3 pl-6 pr-3 font-mono text-xs font-medium tabular-nums text-slate-700 whitespace-nowrap">
-                    {inc.referenceCode}
-                  </td>
-                  <td className="py-3 px-3 font-medium text-[#101828] max-w-[260px] truncate">
-                    {inc.complaint.title}
-                  </td>
-                  <td className="py-3 px-3 text-xs text-slate-600 whitespace-nowrap">
-                    {inc.complaint.hostelBlock} · {inc.complaint.roomNumber}
-                  </td>
-                  <td className="py-3 px-3 whitespace-nowrap">
-                    <PriorityBadge priority={inc.priority} />
-                  </td>
-                  <td className="py-3 px-3 whitespace-nowrap">
-                    <StatusBadge status={inc.status} />
-                  </td>
-                  <td className="py-3 pl-3 pr-6 text-right text-xs text-slate-600 whitespace-nowrap">
-                    {inc.assignedDepartment || 'Needs assignment'}
+              {urgentQueue.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-8 text-center text-xs text-slate-500">
+                    No active incidents in the queue.
                   </td>
                 </tr>
-              ))}
+              ) : (
+                urgentQueue.map((inc) => (
+                  <tr
+                    key={inc.id}
+                    onClick={() => navigate(`/admin/incidents/${inc.id}`)}
+                    className="cursor-pointer hover:bg-slate-50/80 transition-colors"
+                  >
+                    <td className="py-3 pl-6 pr-3 font-mono text-xs font-medium tabular-nums text-slate-700 whitespace-nowrap">
+                      {inc.referenceCode}
+                    </td>
+                    <td className="py-3 px-3 font-medium text-[#101828] max-w-[260px] truncate">
+                      {inc.title}
+                    </td>
+                    <td className="py-3 px-3 font-mono text-xs text-slate-600 whitespace-nowrap">
+                      {inc.complaints.length} report{inc.complaints.length === 1 ? '' : 's'}
+                    </td>
+                    <td className="py-3 px-3 whitespace-nowrap">
+                      <PriorityBadge priority={inc.priority} />
+                    </td>
+                    <td className="py-3 px-3 whitespace-nowrap">
+                      <StatusBadge status={inc.status} />
+                    </td>
+                    <td className="py-3 pl-3 pr-6 text-right text-xs text-slate-600 whitespace-nowrap">
+                      {getDepartmentLabel(inc.department)}
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>

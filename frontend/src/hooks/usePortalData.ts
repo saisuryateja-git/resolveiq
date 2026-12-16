@@ -1,21 +1,24 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { complaintsService } from '@/src/services/complaints';
-import { incidentsService } from '@/src/services/incidents';
-import { assignmentsService } from '@/src/services/assignments';
+import { complaintsService, ListComplaintsParams } from '@/src/services/complaints';
+import { duplicatesService } from '@/src/services/duplicates';
+import { incidentsService, ListIncidentsParams } from '@/src/services/incidents';
+import { assignmentsService, ListAssignmentsParams } from '@/src/services/assignments';
 import { analyticsService } from '@/src/services/analytics';
 import { useAuth } from '@/src/contexts/AuthContext';
 import {
   CreateAssignmentPayload,
   CreateComplaintPayload,
+  CreateIncidentPayload,
   UpdateAssignmentPayload,
+  UpdateComplaintPayload,
   UpdateIncidentStatusPayload,
 } from '@/src/types';
 
-export function useComplaints() {
+export function useComplaints(params?: ListComplaintsParams) {
   const { user } = useAuth();
   return useQuery({
-    queryKey: ['complaints', user?.id],
-    queryFn: () => complaintsService.getComplaints(),
+    queryKey: ['complaints', user?.id, params],
+    queryFn: () => complaintsService.getComplaints(params),
     enabled: Boolean(user),
   });
 }
@@ -37,17 +40,103 @@ export function useCreateComplaint() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['complaints'] });
       queryClient.invalidateQueries({ queryKey: ['incidents'] });
+      queryClient.invalidateQueries({ queryKey: ['assignments'] });
       queryClient.invalidateQueries({ queryKey: ['analytics'] });
     },
   });
 }
 
-export function useIncidents() {
+export function useUpdateComplaint() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      payload,
+    }: {
+      id: string;
+      payload: UpdateComplaintPayload;
+    }) => complaintsService.updateComplaint(id, payload),
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['complaints'] });
+      queryClient.invalidateQueries({ queryKey: ['complaint', variables.id] });
+      queryClient.invalidateQueries({ queryKey: ['analytics'] });
+    },
+  });
+}
+
+export function useDeleteComplaint() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => complaintsService.deleteComplaint(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['complaints'] });
+      queryClient.invalidateQueries({ queryKey: ['analytics'] });
+    },
+  });
+}
+
+export function useRetryComplaintAnalysis() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => complaintsService.retryAnalysis(id),
+    onSuccess: (updated, id) => {
+      queryClient.setQueryData(['complaint', id], updated);
+      queryClient.invalidateQueries({ queryKey: ['complaints'] });
+      queryClient.invalidateQueries({ queryKey: ['incidents'] });
+      queryClient.invalidateQueries({ queryKey: ['analytics'] });
+    },
+  });
+}
+
+export function useDuplicateMatches(complaintId?: string) {
   const { user } = useAuth();
   return useQuery({
-    queryKey: ['incidents'],
-    queryFn: () => incidentsService.getIncidents(),
-    enabled: user?.role === 'admin',
+    queryKey: ['duplicates', complaintId],
+    queryFn: () => duplicatesService.getDuplicates(complaintId!),
+    enabled: Boolean(user && complaintId),
+  });
+}
+
+export function useDetectDuplicates() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (complaintId: string) =>
+      duplicatesService.detectDuplicates(complaintId),
+    onSuccess: (matches, complaintId) => {
+      queryClient.setQueryData(['duplicates', complaintId], matches);
+    },
+  });
+}
+
+export function useReviewDuplicate() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      matchId,
+      status,
+    }: {
+      matchId: string;
+      status: 'confirmed' | 'dismissed';
+      complaintId?: string;
+    }) => duplicatesService.reviewDuplicate(matchId, status),
+    onSuccess: (_updated, variables) => {
+      if (variables.complaintId) {
+        queryClient.invalidateQueries({
+          queryKey: ['duplicates', variables.complaintId],
+        });
+      } else {
+        queryClient.invalidateQueries({ queryKey: ['duplicates'] });
+      }
+    },
+  });
+}
+
+export function useIncidents(params?: ListIncidentsParams) {
+  const { user } = useAuth();
+  return useQuery({
+    queryKey: ['incidents', user?.id, params],
+    queryFn: () => incidentsService.getIncidents(params),
+    enabled: Boolean(user),
   });
 }
 
@@ -56,7 +145,21 @@ export function useIncidentDetail(id?: string) {
   return useQuery({
     queryKey: ['incident', id],
     queryFn: () => incidentsService.getIncidentById(id!),
-    enabled: Boolean(user?.role === 'admin' && id),
+    enabled: Boolean(user && id),
+  });
+}
+
+export function useCreateIncident() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: CreateIncidentPayload) =>
+      incidentsService.createIncident(payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['incidents'] });
+      queryClient.invalidateQueries({ queryKey: ['complaints'] });
+      queryClient.invalidateQueries({ queryKey: ['complaint'] });
+      queryClient.invalidateQueries({ queryKey: ['analytics'] });
+    },
   });
 }
 
@@ -74,18 +177,19 @@ export function useUpdateIncidentStatus() {
       queryClient.invalidateQueries({ queryKey: ['incidents'] });
       queryClient.invalidateQueries({ queryKey: ['incident', variables.id] });
       queryClient.invalidateQueries({ queryKey: ['complaints'] });
+      queryClient.invalidateQueries({ queryKey: ['complaint'] });
       queryClient.invalidateQueries({ queryKey: ['assignments'] });
       queryClient.invalidateQueries({ queryKey: ['analytics'] });
     },
   });
 }
 
-export function useAssignments() {
+export function useAssignments(params?: ListAssignmentsParams) {
   const { user } = useAuth();
   return useQuery({
-    queryKey: ['assignments'],
-    queryFn: () => assignmentsService.getAssignments(),
-    enabled: user?.role === 'admin',
+    queryKey: ['assignments', user?.id, params],
+    queryFn: () => assignmentsService.getAssignments(params),
+    enabled: Boolean(user),
   });
 }
 
@@ -117,6 +221,8 @@ export function useUpdateAssignment() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['assignments'] });
       queryClient.invalidateQueries({ queryKey: ['incidents'] });
+      queryClient.invalidateQueries({ queryKey: ['incident'] });
+      queryClient.invalidateQueries({ queryKey: ['analytics'] });
     },
   });
 }
@@ -139,11 +245,11 @@ export function useDepartmentAnalytics() {
   });
 }
 
-export function useTrendsAnalytics() {
+export function useTrendsAnalytics(days = 14) {
   const { user } = useAuth();
   return useQuery({
-    queryKey: ['analytics', 'trends'],
-    queryFn: () => analyticsService.getTrends(),
+    queryKey: ['analytics', 'trends', days],
+    queryFn: () => analyticsService.getTrends(days),
     enabled: user?.role === 'admin',
   });
 }
