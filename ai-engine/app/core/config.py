@@ -85,7 +85,7 @@ def load_settings() -> Settings:
         host=(os.getenv("AI_ENGINE_HOST") or "0.0.0.0").strip(),
         port=_parse_int("AI_ENGINE_PORT", 8001, min_val=1),
         llm_provider=llm_provider,
-        llm_model=(os.getenv("LLM_MODEL") or "gemini-2.5-flash").strip(),
+        llm_model=(os.getenv("LLM_MODEL") or "gemini-3.5-flash-lite").strip(),
         llm_api_key=llm_api_key,
         llm_base_url=(os.getenv("LLM_BASE_URL") or "").strip().rstrip("/"),
         llm_timeout_seconds=_parse_float("LLM_TIMEOUT_SECONDS", 9.0, min_val=0.1),

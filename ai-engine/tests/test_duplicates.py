@@ -20,7 +20,7 @@ def _make_settings(**overrides) -> Settings:
         host="0.0.0.0",
         port=8001,
         llm_provider="gemini",
-        llm_model="gemini-2.5-flash",
+        llm_model="gemini-3.5-flash-lite",
         llm_api_key="test-key",
         llm_base_url="",
         llm_timeout_seconds=9.0,

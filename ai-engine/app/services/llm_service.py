@@ -74,7 +74,7 @@ class LLMService:
                 raise
             except LLMProviderError as exc:
                 last_exc = exc
-                should_retry = exc.status_code in _TRANSIENT_STATUS_CODES and attempt < attempts
+                should_retry = exc.retryable and attempt < attempts
                 if not should_retry:
                     raise
                 logger.warning("Transient LLM provider error on attempt %d/%d; retrying.", attempt, attempts)
@@ -139,19 +139,18 @@ class LLMService:
             raise LLMTimeoutError("LLM request timed out.") from exc
         except httpx.HTTPError as exc:
             logger.error("LLM HTTP transport error: %s", type(exc).__name__)
-            raise LLMProviderError(f"LLM transport failure: {type(exc).__name__}", status_code=502) from exc
+            raise LLMProviderError(
+                f"LLM transport failure: {type(exc).__name__}",
+                status_code=502,
+                retryable=True,
+            ) from exc
 
         if response.status_code >= 400:
             logger.error("LLM provider returned HTTP %d", response.status_code)
-            mapped_status = 502 if response.status_code >= 500 else 502
-            if response.status_code in _TRANSIENT_STATUS_CODES:
-                raise LLMProviderError(
-                    f"Upstream LLM provider returned HTTP {response.status_code}.",
-                    status_code=response.status_code,
-                )
             raise LLMProviderError(
                 f"Upstream LLM provider rejected request with HTTP {response.status_code}.",
-                status_code=mapped_status,
+                status_code=502,
+                retryable=response.status_code in _TRANSIENT_STATUS_CODES,
             )
 
         try:

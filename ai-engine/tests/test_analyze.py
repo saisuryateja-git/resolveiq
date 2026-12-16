@@ -22,7 +22,7 @@ def _make_settings(**overrides) -> Settings:
         host="0.0.0.0",
         port=8001,
         llm_provider="gemini",
-        llm_model="gemini-2.5-flash",
+        llm_model="gemini-3.5-flash-lite",
         llm_api_key="test-key",
         llm_base_url="",
         llm_timeout_seconds=9.0,
@@ -302,6 +302,29 @@ def test_analyze_retries_transient_503_and_succeeds() -> None:
     assert calls["count"] == 2
     assert resp.json()["category"] == "infrastructure"
     assert resp.json()["department"] == "it_support"
+
+
+def test_analyze_does_not_retry_404() -> None:
+    calls = {"count": 0}
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        calls["count"] += 1
+        return httpx.Response(404, json={"error": {"message": "model not found"}})
+
+    app = create_app()
+    mock_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    app.dependency_overrides[get_complaint_analyzer] = lambda: ComplaintAnalyzer(
+        LLMService(_make_settings(llm_max_retries=2), http_client=mock_client)
+    )
+
+    client = TestClient(app)
+    resp = client.post(
+        "/analyze",
+        json={"title": "Wi-Fi down", "description": "No Wi-Fi in Lecture Hall 2."},
+    )
+    assert resp.status_code == 502
+    assert resp.json()["error"] == "llm_provider_error"
+    assert calls["count"] == 1
 
 
 def test_analyze_rejects_blank_input_with_422() -> None:

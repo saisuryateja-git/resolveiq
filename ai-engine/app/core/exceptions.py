@@ -37,6 +37,17 @@ class LLMProviderError(AIServiceError):
     status_code = 502
     error_code = "llm_provider_error"
 
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int | None = None,
+        error_code: str | None = None,
+        retryable: bool = False,
+    ) -> None:
+        super().__init__(message, status_code=status_code, error_code=error_code)
+        self.retryable = retryable
+
 
 class LLMValidationError(AIServiceError):
     """Raised when raw LLM output cannot be parsed or validated against Pydantic schemas."""
